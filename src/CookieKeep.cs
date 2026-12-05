@@ -144,7 +144,7 @@ namespace CDriveCleaner
     public static class CookieKeep
     {
         public static string ListFileOverride, WorkOverride;   // self-test
-        static string ListFile { get { return ListFileOverride ?? Paths.FileIn("cookie-keep.txt"); } }
+        static string ListFile { get { return ListFileOverride ?? Paths.PrivateIn("cookie-keep.txt"); } }   // which sites you stay signed in to: administrators only
         static string Work { get { return WorkOverride ?? Path.Combine(Paths.Data, "cookie-work"); } }
 
         static readonly HashSet<string> TwoPart = new HashSet<string>(StringComparer.OrdinalIgnoreCase)

@@ -230,6 +230,7 @@ namespace CDriveCleaner
             Run(check, "Names with right-to-left letters (\"invoice[RLO]fdp.exe\" shows as invoiceexe.pdf) are shown plainly and flagged in startup programs and browser extensions", () =>
             {
                 string trick = "invoice\u202Efdp.exe";
+                if (NameText.NoOverrides("Run " + trick + "?") != "Run invoice[?]fdp.exe?" || NameText.NoOverrides("\u200Fשלום\u200E") != "\u200Fשלום\u200E") return "pop-up text: " + NameText.NoOverrides(trick);
                 if (!NameText.HasBidi(trick) || NameText.HasBidi("Google Chrome") || NameText.Plain(trick) != "invoice[?]fdp.exe" || NameText.Plain("a\r\nb") != "a  b") return "plain: " + NameText.Plain(trick);
                 var e = new StartupEntry { Name = "Updater", File = @"C:\Users\me\AppData\Roaming\" + trick, Command = "\"" + trick + "\"", SigStatus = "Valid", Signer = "Contoso" };
                 StartupApps.Judge(e);
@@ -440,6 +441,23 @@ namespace CDriveCleaner
                     ContextMenus.ClassesOverride = null; ContextMenus.BlockedOverride = null;
                     try { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(@"Software\ElixarSelfTest", false); } catch { }
                 }
+            });
+
+            Run(check, "What says something about you stays where only administrators can read: the scheduled clean's log goes to the same locked log as the window's, the sites you stay signed in to into a private folder", () =>
+            {
+                if (!Win.IsWindows || !Sys.IsAdmin()) return null;
+                string marker = "selftest-log-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+                Automation.Log(marker);
+                string logs = Paths.LogIn("cleaner-log.txt"), open = Paths.FileIn("cleaner-log.txt");
+                if (!File.Exists(logs) || !File.ReadAllText(logs).Contains(marker)) return "the scheduled log isn't in " + logs;
+                if (File.Exists(open) && File.ReadAllText(open).Contains(marker)) return "the scheduled log is in the folder every account can read";
+                string priv = Paths.PrivateIn("selftest-private.txt"), dir = Path.GetDirectoryName(priv);
+                if (!dir.EndsWith("\\private", StringComparison.OrdinalIgnoreCase) || !Locked.IsLocked(dir)) return "the private folder: " + dir;
+                var users = new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.BuiltinUsersSid, null);
+                var rules = new DirectoryInfo(dir).GetAccessControl().GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier));
+                foreach (System.Security.AccessControl.FileSystemAccessRule r in rules)
+                    if (r.IdentityReference.Equals(users) && r.AccessControlType == System.Security.AccessControl.AccessControlType.Allow) return "other accounts can open the private folder";
+                return null;
             });
 
             Run(check, "Measuring several at once: Windows' folder lists and your profile are made once, safely, from many threads", () =>

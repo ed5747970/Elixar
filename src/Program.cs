@@ -269,7 +269,7 @@ namespace CDriveCleaner
         {
             string text = ex == null ? "Unknown error" : ex.ToString();
             // as administrator, only into Elixar's locked data folder (a file next to a downloaded Elixar.exe could be a link)
-            string logAt = Sys.IsAdmin() || !Win.IsWindows ? Paths.FileIn("cleaner-log.txt") : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "cleaner-log.txt");   // Linux: your private folder
+            string logAt = Sys.IsAdmin() || !Win.IsWindows ? Paths.LogIn("cleaner-log.txt") : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "cleaner-log.txt");   // Linux: your private folder
             try { File.AppendAllText(logAt, DateTime.Now.ToString("s") + " CRASH " + text + Environment.NewLine); } catch { }
             MessageBox.Show("Something went wrong:\n\n" + (ex == null ? text : ex.Message) + "\n\nDetails were saved to " + logAt + ".",
                 "Elixar", MessageBoxButtons.OK, MessageBoxIcon.Error);

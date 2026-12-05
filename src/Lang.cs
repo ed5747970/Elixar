@@ -97,14 +97,15 @@ namespace CDriveCleaner
         // a warning with Yes / No where No is the button Enter presses
         public static DialogResult BoxNo(IWin32Window owner, string text, string caption)
         {
-            return NiceBox.Show(owner, T(text), T(caption), MessageBoxButtons.YesNo, MessageBoxIcon.Warning, 1);
+            return NiceBox.Show(owner, NameText.NoOverrides(T(text)), NameText.NoOverrides(T(caption)), MessageBoxButtons.YesNo, MessageBoxIcon.Warning, 1);
         }
         public static DialogResult Box(IWin32Window owner, string text, string caption) { return Box(owner, text, caption, MessageBoxButtons.OK, MessageBoxIcon.None); }
 
         // Elixar's own pop-up (in the app's look and direction), with the text translated where known
         public static DialogResult Box(IWin32Window owner, string text, string caption, MessageBoxButtons b, MessageBoxIcon i)
         {
-            return NiceBox.Show(owner, On ? T(text) : text, On ? T(caption) : caption, b, i, 0);
+            // every pop-up: names from outside in it (an app, a file, a command) can't turn its text around before you decide
+            return NiceBox.Show(owner, NameText.NoOverrides(On ? T(text) : text), NameText.NoOverrides(On ? T(caption) : caption), b, i, 0);
         }
     }
 }

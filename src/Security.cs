@@ -804,6 +804,19 @@ namespace CDriveCleaner
             return now;
         }
 
+        // Elixar's data folder can be read by every account on this PC (scheduled parts that run as you read their settings
+        // there). What says something about you goes into a folder only administrators can open: the sites you keep signed in
+        // to, for one. A file from before is moved in once.
+        public static string PrivateIn(string name)
+        {
+            if (!Win.IsWindows || !Sys.IsAdmin()) return FileIn(name);
+            string dir = Path.Combine(Data, "private");
+            if (!Locked.Lock(dir, false)) return FileIn(name);
+            string now = Path.Combine(dir, name), old = FileIn(name);
+            try { if (!File.Exists(now) && File.Exists(old) && !Links.IsLink(old)) File.Move(old, now); } catch { }
+            return now;
+        }
+
         // a scratch folder only administrators can open, for files an administrator writes and then uses
         // (the user's Temp folder can be changed by any program between the write and the use)
         public static string Work

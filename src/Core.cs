@@ -28,6 +28,17 @@ namespace CDriveCleaner
     {
         public static bool IsBidi(char c) { return (c >= '\u202A' && c <= '\u202E') || (c >= '\u2066' && c <= '\u2069') || c == '\u200E' || c == '\u200F' || c == '\u061C'; }
         public static bool HasBidi(string s) { return !string.IsNullOrEmpty(s) && s.Any(IsBidi); }
+
+        // for whole messages: only the letters that reorder text around them (embeddings, overrides, isolates) become [?];
+        // the plain left-to-right / right-to-left marks stay, the Hebrew and Arabic texts use them
+        public static bool IsOverride(char c) { return (c >= '\u202A' && c <= '\u202E') || (c >= '\u2066' && c <= '\u2069'); }
+        public static string NoOverrides(string s)
+        {
+            if (string.IsNullOrEmpty(s) || !s.Any(IsOverride)) return s;
+            var sb = new System.Text.StringBuilder(s.Length + 8);
+            foreach (char c in s) sb.Append(IsOverride(c) ? "[?]" : c.ToString());
+            return sb.ToString();
+        }
         public static string Plain(string s)
         {
             if (string.IsNullOrEmpty(s)) return s ?? "";

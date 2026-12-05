@@ -384,8 +384,8 @@ namespace CDriveCleaner
                     catch (Exception ue)
                     {
                         Log("Could not start the uninstaller without admin rights: " + ue.Message);
-                        if (Lang.Box(this, a.Name + " is installed for your account only, so Elixar runs its uninstaller without administrator rights. That did not work:\n" + ue.Message +
-                                "\n\nRun it as administrator instead? Only do this if you trust this app.\n\nCommand: " + a.Uninstall,
+                        if (Lang.Box(this, NameText.Plain(a.Name) + " is installed for your account only, so Elixar runs its uninstaller without administrator rights. That did not work:\n" + ue.Message +
+                                "\n\nRun it as administrator instead? Only do this if you trust this app.\n\nCommand: " + NameText.Plain(a.Uninstall),   // shown as it really is (no right-to-left tricks)
                                 "Elixar", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
                         Process.Start(cmd);
                     }
@@ -396,7 +396,7 @@ namespace CDriveCleaner
                     if (risky.Count > 0)
                     {
                         Log("Uninstaller for " + a.Name + " is unsigned and outside Program Files: " + string.Join(", ", risky));
-                        if (Lang.BoxNo(this, "The uninstaller of " + a.Name + " is not signed, and it sits in a folder other programs can change:\n\n" + string.Join("\n", risky) +
+                        if (Lang.BoxNo(this, "The uninstaller of " + NameText.Plain(a.Name) + " is not signed, and it sits in a folder other programs can change:\n\n" + string.Join("\n", risky.Select(NameText.Plain)) +
                                 "\n\nElixar runs with administrator rights, so running it from here would skip Windows' own permission prompt. " +
                                 "Safer: uninstall it from Windows' Installed apps (the button on this tab), which asks you first.\n\nRun it from Elixar anyway?",
                                 "Elixar") != DialogResult.Yes) return;
@@ -466,13 +466,13 @@ namespace CDriveCleaner
             appsList.Items.Clear();
             foreach (var a in apps)
             {
-                var lvi = new ListViewItem(a.Name) { Tag = a, UseItemStyleForSubItems = false };
+                var lvi = new ListViewItem(NameText.Plain(a.Name)) { Tag = a, UseItemStyleForSubItems = false };
                 lvi.SubItems.Add(a.Size > 0 ? Fs.Fmt(a.Size) + (a.SizeMeasured || !final ? "" : "*") : "?");
                 var last = lvi.SubItems.Add(final ? AppsData.LastUsedText(a) : "...");
                 if (final && AppsData.LooksUnused(a)) { last.ForeColor = CautionColor; lvi.ForeColor = CautionColor; }
                 lvi.SubItems.Add(a.Installed.HasValue ? a.Installed.Value.ToString("yyyy-MM-dd") : "");
-                lvi.SubItems.Add(a.Publisher);
-                var loc = lvi.SubItems.Add(a.Location);
+                lvi.SubItems.Add(NameText.Plain(a.Publisher));
+                var loc = lvi.SubItems.Add(NameText.Plain(a.Location));
                 loc.ForeColor = Color.DimGray;
                 lvi.ToolTipText = a.Name + (a.Version.Length > 0 ? "  " + a.Version : "") +
                     (final && !a.SizeMeasured && a.Size > 0 ? "\nSize as reported by the app (*), its folder could not be measured." : "");
