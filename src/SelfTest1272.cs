@@ -316,6 +316,34 @@ namespace CDriveCleaner
                 finally { done.Set(); t.Join(5000); ChangeLog.OverrideFile = keep; ChangeLog.ResetStuckForTest(); }
             });
 
+            Run(check, "Golden image: an old answer file is deleted by handle; one under a folder swapped for a link is left, and so is the link's target", () =>
+            {
+                string giRoot = Path.Combine(R, "gi"), real = Path.Combine(giRoot, "real"), victim = Path.Combine(giRoot, "victim");
+                Directory.CreateDirectory(real); Directory.CreateDirectory(victim);
+                string ans = Path.Combine(real, "Unattend.xml"); File.WriteAllText(ans, "<x/>");
+                GoldenImage.AnswerCandidatesOverride = () => new List<string> { ans };
+                try
+                {
+                    string r1 = GoldenImage.DeleteAnswerFiles(new[] { ans });
+                    if (File.Exists(ans)) return "not deleted: " + r1;
+                    if (!Win.IsWindows) return null;
+                    // the BleachBit attack (CVE-2026-55567): the folder above the file becomes a junction to another folder
+                    // that holds a file of the same name, after Elixar has looked
+                    File.WriteAllText(ans, "<x/>"); string target = Path.Combine(victim, "Unattend.xml"); File.WriteAllText(target, "keep");
+                    string moved = real + "-moved";
+                    var listed = GoldenImage.AnswerCandidates();   // Elixar looks at the real file...
+                    Directory.Move(real, moved);
+                    var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c mklink /J \"" + real + "\" \"" + victim + "\"") { UseShellExecute = false, CreateNoWindow = true });
+                    p.WaitForExit(10000);
+                    if (!Directory.Exists(real)) return null;   // junctions not available here
+                    GoldenImage.AnswerCandidatesOverride = () => listed;
+                    GoldenImage.DeleteAnswerFiles(new[] { ans });   // ...and the swap comes just before the delete
+                    if (!File.Exists(target)) return "the file behind the junction was deleted";
+                    return null;
+                }
+                finally { GoldenImage.AnswerCandidatesOverride = null; try { if (Directory.Exists(real)) Directory.Delete(real, false); } catch { } }
+            });
+
             Run(check, "Measuring several at once: Windows' folder lists and your profile are made once, safely, from many threads", () =>
             {
                 var errors = new List<string>();

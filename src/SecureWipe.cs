@@ -162,7 +162,8 @@ namespace CDriveCleaner
             finally
             {
                 foreach (var fs in open) try { fs.Dispose(); } catch { }   // closing deletes each file
-                try { if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir); } catch { }
+                // its own folder, if empty, by handle: the drive's top folder may be one anyone can write to
+                try { if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) SafeDelete.RemoveEmptyDir(dir); } catch { }
             }
             return written;
         }

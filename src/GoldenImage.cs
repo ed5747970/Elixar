@@ -300,8 +300,10 @@ namespace CDriveCleaner
         }
 
         // ---------- answer files Windows Setup reads before the one in Sysprep's folder ----------
+        public static Func<List<string>> AnswerCandidatesOverride;   // self-test
         public static List<string> AnswerCandidates()
         {
+            if (AnswerCandidatesOverride != null) return AnswerCandidatesOverride();
             string panther = Path.Combine(WinDir, "Panther");
             var l = new List<string> {
                 Path.Combine(Path.Combine(panther, "Unattend"), "Unattend.xml"), Path.Combine(Path.Combine(panther, "Unattend"), "Autounattend.xml"),
@@ -342,6 +344,8 @@ namespace CDriveCleaner
             return l;
         }
 
+        static bool TryDeleteFile(string p) { try { File.Delete(p); return true; } catch { return false; } }
+
         // deletes only files from the list Elixar itself looks at (never a path handed in from elsewhere)
         public static string DeleteAnswerFiles(IEnumerable<string> paths)
         {
@@ -350,7 +354,16 @@ namespace CDriveCleaner
             foreach (var p in paths)
             {
                 if (!allowed.Contains(p)) { errs.Add(p + ": skipped"); continue; }
-                try { if (Links.IsLink(p)) { errs.Add(p + ": skipped (a link)"); continue; } File.Delete(p); ChangeLog.Add("Files", "Deleted an old answer file", p, "", "(deleted)", "Golden image: it can hold passwords and Windows Setup would read it first", false); }
+                // by handle, checked to really be this file (as every delete Elixar does as administrator): "is it a link?" and
+                // then "delete it" by name leave a moment in which a link could be put in its place or above it
+                try
+                {
+                    if (Links.IsLink(p)) { errs.Add(p + ": skipped (a link)"); continue; }
+                    // (one Windows itself keeps in its own folders, such as System32\Sysprep, named by Setup's registry value: only
+                    // administrators can put anything there, and the handle-based delete leaves Windows' folders alone)
+                    bool windowsOwn = Win.IsWindows && Protect.IsProtected(p);
+                    if (Win.IsWindows && !windowsOwn ? !SafeDelete.Delete(p) : !TryDeleteFile(p)) { errs.Add(p + ": skipped (in use, or a link was put in its place)"); continue; }
+                    ChangeLog.Add("Files", "Deleted an old answer file", p, "", "(deleted)", "Golden image: it can hold passwords and Windows Setup would read it first", false); }
                 catch (Exception e) { errs.Add(p + ": " + e.Message); }
             }
             return errs.Count == 0 ? null : string.Join("\n", errs.Take(6));
