@@ -535,7 +535,8 @@ namespace CDriveCleaner
         public static string AppName(string exe)
         {
             string s; if (Known.TryGetValue(exe ?? "", out s)) return s;
-            s = Path.GetFileNameWithoutExtension(exe ?? "");
+            try { s = Path.GetFileNameWithoutExtension(exe ?? ""); }
+            catch { s = (exe ?? "").Substring((exe ?? "").LastIndexOfAny(new[] { '\\', '/' }) + 1); }   // a name that can't be a path: shown as it is
             return s.Length > 0 ? char.ToUpperInvariant(s[0]) + s.Substring(1) : exe;
         }
 

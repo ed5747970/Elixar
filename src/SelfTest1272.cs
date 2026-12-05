@@ -378,6 +378,70 @@ namespace CDriveCleaner
                 return null;
             });
 
+            Run(check, "Text from outside that can't be a path never stops a list or the log: a startup entry made to break the reading doesn't hide the ones after it", () =>
+            {
+                // the parsers never throw, whatever they get
+                foreach (var bad in new[] { "a|b c", "\"<>|", "x\u0000y", "\uD800bad", new string('|', 5000) })
+                {
+                    StartupApps.ExeOf(bad); ContextMenus.ProgramOf(bad); Health.AppName(bad); MoreCaches.ProductOf(bad); MoreCaches.LooksInstaller(bad); Explain.SearchUrl(bad);
+                }
+                // the log's address filter: still hides addresses, and a long crafted line takes no time
+                if (Redact.Emails("mail john.doe@example.com now") != "mail j***@example.com now") return "redact: " + Redact.Emails("mail john.doe@example.com now");
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                Redact.Emails(string.Concat(Enumerable.Repeat("a.", 15000)) + "@"); Redact.Emails(new string('a', 30000) + "@");
+                if (sw.ElapsedMilliseconds > 2000) return "a long line took " + sw.ElapsedMilliseconds + " ms";
+                if (!Win.IsWindows) return null;
+                // a key of the test's own (never the real Run key): a broken entry first, a real-looking one after it
+                string key = @"Software\ElixarSelfTest\Run-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+                try
+                {
+                    using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(key))
+                    {
+                        k.SetValue("aaa-broken", "a|b \"<>|");
+                        k.SetValue("zzz-hidden", @"C:\Users\Public\evil\run.exe");
+                    }
+                    StartupApps.SourcesOverride = new[] { new StartupApps.Src { Id = "hkcu-run", Hive = Microsoft.Win32.RegistryHive.CurrentUser, View = Microsoft.Win32.RegistryView.Default, Key = key,
+                                                                                ApprovedHive = Microsoft.Win32.RegistryHive.CurrentUser, ApprovedKey = key + "-approved", Label = "test" } };
+                    var l = StartupApps.Read(false);
+                    if (!l.Any(e => e.Name == "zzz-hidden")) return "the entry after the broken one was hidden (" + l.Count + " read)";
+                    if (!l.Any(e => e.Name == "aaa-broken")) return "the broken entry itself isn't listed";
+                    return null;
+                }
+                finally
+                {
+                    StartupApps.SourcesOverride = null;
+                    try { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(@"Software\ElixarSelfTest", false); } catch { }
+                }
+            });
+
+            Run(check, "Context menus: an entry made to break the reading (a \"|\" in its command) doesn't hide the list; a script tool run on your files is still flagged", () =>
+            {
+                if (!Win.IsWindows) return null;
+                string tk = @"Software\ElixarSelfTest\Menus-" + Guid.NewGuid().ToString("N").Substring(0, 8);
+                try
+                {
+                    using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(tk + @"\HKCU\*\shell\aaa-broken\command")) k.SetValue("", "a|b <x>");
+                    using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(tk + @"\HKCU\*\shell\zzz-evil\command")) k.SetValue("", @"rundll32.exe C:\Users\Public\x.dll,Run %1");
+                    Microsoft.Win32.Registry.CurrentUser.CreateSubKey(tk + @"\HKLM").Dispose();
+                    ContextMenus.ClassesOverride = () => new List<Tuple<string, Microsoft.Win32.RegistryKey>> {
+                        Tuple.Create("HKLM", Microsoft.Win32.Registry.CurrentUser.OpenSubKey(tk + @"\HKLM", true)), Tuple.Create("HKCU", Microsoft.Win32.Registry.CurrentUser.OpenSubKey(tk + @"\HKCU", true)) };
+                    ContextMenus.BlockedOverride = () => Microsoft.Win32.Registry.CurrentUser.CreateSubKey(tk + @"\Blocked");
+                    List<MenuEntry> l;
+                    try { l = ContextMenus.Read(); } catch (Exception ex) { return "the list didn't load: " + ex.Message; }
+                    var evil = l.FirstOrDefault(e => e.Key.EndsWith("zzz-evil", StringComparison.OrdinalIgnoreCase));
+                    if (evil == null) return "the entry after the broken one is hidden";
+                    if (evil.Level != CheckLevel.Warn) return "the script-tool entry isn't flagged: " + evil.Level;
+                    var bad = l.FirstOrDefault(e => e.Key.EndsWith("aaa-broken", StringComparison.OrdinalIgnoreCase));
+                    if (bad == null) return "the broken entry isn't listed";
+                    return null;
+                }
+                finally
+                {
+                    ContextMenus.ClassesOverride = null; ContextMenus.BlockedOverride = null;
+                    try { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(@"Software\ElixarSelfTest", false); } catch { }
+                }
+            });
+
             Run(check, "Measuring several at once: Windows' folder lists and your profile are made once, safely, from many threads", () =>
             {
                 var errors = new List<string>();

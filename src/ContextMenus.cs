@@ -57,7 +57,7 @@ namespace CDriveCleaner
         // the program a command line starts
         public static string ProgramOf(string cmd)
         {
-            cmd = Environment.ExpandEnvironmentVariables((cmd ?? "").Trim());
+            try { cmd = Environment.ExpandEnvironmentVariables((cmd ?? "").Trim()); } catch { cmd = (cmd ?? "").Trim(); }   // never throws
             if (cmd.StartsWith("\"")) { int e = cmd.IndexOf('"', 1); return e > 1 ? cmd.Substring(1, e - 1) : ""; }
             var m = Regex.Match(cmd, @"^(.+?\.(exe|com|bat|cmd|dll))(\s|$)", RegexOptions.IgnoreCase);
             return m.Success ? m.Groups[1].Value : cmd.Split(' ')[0];
@@ -90,6 +90,8 @@ namespace CDriveCleaner
                         using (var hs = c.Item2.OpenSubKey(place[0] + @"\shellex\ContextMenuHandlers"))
                             if (hs != null)
                                 foreach (var name in hs.GetSubKeyNames())
+                                    try
+                                    {
                                     using (var h = hs.OpenSubKey(name))
                                     {
                                         string clsid = (h == null ? "" : h.GetValue("") as string ?? "").Trim();
@@ -102,10 +104,14 @@ namespace CDriveCleaner
                                         e.Off = blocked.Contains(clsid);
                                         l.Add(e);
                                     }
+                                    }
+                                    catch { }
                         // commands (verbs)
                         using (var vs = c.Item2.OpenSubKey(place[0] + @"\shell"))
                             if (vs != null)
                                 foreach (var verb in vs.GetSubKeyNames())
+                                    try   // each entry on its own: one that can't be read never hides the others
+                                    {
                                     using (var v = vs.OpenSubKey(verb))
                                     using (var cmd = v == null ? null : v.OpenSubKey("command"))
                                     {
@@ -119,10 +125,16 @@ namespace CDriveCleaner
                                         if (e.Program.Length == 0 && v.GetValue("ExplorerCommandHandler") == null && v.OpenSubKey("DropTarget") == null && cmd == null) continue;   // a menu folder
                                         l.Add(e);
                                     }
+                                    }
+                                    catch { }
                     }
             }
             finally { if (ClassesOverride == null) foreach (var c in classes) c.Item2.Dispose(); }
-            foreach (var e in l) Judge(e);
+            foreach (var e in l)
+            {
+                try { Judge(e); }
+                catch { e.Level = CheckLevel.Warn; e.Why = "Couldn't be checked: its command isn't a normal one. Turn it off if you don't know it."; }
+            }
             // the same entry under Directory and Folder: one row
             return l.GroupBy(e => e.Kind + "|" + e.Hive + "|" + (e.Kind == "Handler" ? e.Clsid : e.Key.Split('\\').Last()) + "|" + e.Program, StringComparer.OrdinalIgnoreCase)
                     .Select(g => { var f = g.First(); f.Where = string.Join(", ", g.Select(x => x.Where).Distinct()); f.Keys = g.Select(x => x.Key).Distinct(StringComparer.OrdinalIgnoreCase).ToList(); f.Off = g.All(x => x.Off); Judge(f); return f; })
@@ -166,9 +178,12 @@ namespace CDriveCleaner
         public static bool RunsUserFile(MenuEntry e)
         {
             if (e.Kind != "Command" || e.Command.Length == 0) return false;
-            string prog = Path.GetFileName(e.Program.Replace('/', '\\').Split('\\').Last());
+            // the last part of the path, by hand: Path.GetFileName throws on a "|" or "<", and this text comes from your account's
+            // registry, where any program can write it (one such entry used to stop the whole list from showing)
+            string prog = (e.Program ?? "").Replace('/', '\\').Split('\\').Last();
             if (!Hosts.Contains(prog, StringComparer.OrdinalIgnoreCase)) return false;
-            string rest = Environment.ExpandEnvironmentVariables(e.Command).ToLowerInvariant();
+            string rest;
+            try { rest = Environment.ExpandEnvironmentVariables(e.Command).ToLowerInvariant(); } catch { rest = e.Command.ToLowerInvariant(); }
             return rest.Contains(@"\appdata\") || rest.Contains(@"\temp\") || rest.Contains(@"\downloads\") || rest.Contains(@"\users\public\") || rest.Contains(@"\programdata\") || rest.Contains("http://") || rest.Contains("https://");
         }
 

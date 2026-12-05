@@ -160,7 +160,8 @@ namespace CDriveCleaner
         // "vlc-3.0.20-win64.exe" -> "vlc"; "ChromeSetup.exe" -> "chrome"; "Firefox Installer.exe" -> "firefox"
         public static string ProductOf(string file)
         {
-            string n = Path.GetFileNameWithoutExtension(file).ToLowerInvariant();
+            string n;
+            try { n = Path.GetFileNameWithoutExtension(file ?? "").ToLowerInvariant(); } catch { return ""; }   // not a name a file can have
             n = Regex.Replace(n, @"\(\d+\)$", "");                                     // "setup (1)"
             n = Regex.Replace(n, @"([a-z])(setup|installer|install)\b", "$1 ");        // "chromesetup"
             var words = Regex.Split(n, @"[^a-z0-9]+").Where(w => w.Length > 0 && !SetupWords.Contains(w) && !Regex.IsMatch(w, @"^v?\d+$")).ToList();
@@ -186,6 +187,10 @@ namespace CDriveCleaner
         // an .exe counts as a setup file only when its name says so (setup / install, a version number, a build like x64);
         // "putty.exe" or "procexp.exe" is a program you run from Downloads, not an installer
         public static bool LooksInstaller(string file)
+        {
+            try { return LooksInstallerUnchecked(file); } catch { return false; }
+        }
+        static bool LooksInstallerUnchecked(string file)
         {
             string ext = Path.GetExtension(file).ToLowerInvariant();
             if (ext == ".msi" || ext == ".msix" || ext == ".msixbundle") return true;
