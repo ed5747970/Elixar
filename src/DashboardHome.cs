@@ -179,8 +179,7 @@ namespace CDriveCleaner
                 if (!Lang.On) return CultureInfo.InvariantCulture;
                 if (cultureOf != Lang.Code)
                 {
-                    // Gregorian dates in every language (plain "ar" would use another calendar)
-                    string name = Lang.Code == "he" ? "he-IL" : Lang.Code == "ar" ? "ar-AE" : Lang.Code == "ru" ? "ru-RU" : "es-ES";
+                    string name = "he-IL";
                     try { culture = new CultureInfo(name); if (!(culture.Calendar is GregorianCalendar)) culture.DateTimeFormat.Calendar = new GregorianCalendar(); } catch { culture = CultureInfo.InvariantCulture; }
                     cultureOf = Lang.Code;
                 }

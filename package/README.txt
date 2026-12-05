@@ -1,4 +1,4 @@
-ELIXAR  (version 1.2.63)
+ELIXAR  (version 1.2.73)
 The cure for a cluttered PC
 Made by Elisar
 =======================
@@ -56,6 +56,21 @@ NEW IN 1.2.66
   rebuild when it is far too big (over 4 GB).
 - Tools > Old accounts: accounts nobody signed in to for 6 months on a
   shared PC. Nothing ticked, asks twice, Windows' own profile removal.
+
+NEW IN 1.2.73
+- Two languages: English and Hebrew. Arabic, Russian and Spanish are no
+  longer offered; a PC set to one of them shows English.
+- Faster scan (items are measured several at once) and new things to
+  clean: AMD and Intel shader caches, other apps built on Chromium,
+  browsers' website storage, more developer caches, game launchers, and
+  old installers in Downloads (to Undo first).
+- Security: every delete Elixar does as administrator goes by a checked
+  handle, never through a link put in place (checked against the
+  BleachBit and CCleaner attacks of 2026); names with hidden right-to-left
+  letters are shown as [?]; a crafted startup or menu entry can't hide
+  the others; the scheduled clean's log and the sites you stay signed in
+  to are readable by administrators only.
+- The full list is in the User Guide's version history (1.2.66 to 1.2.73).
 
 NEW IN 1.2.65
 - PC health: Ignore now sticks for an app whose name has a symbol in it

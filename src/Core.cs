@@ -30,7 +30,7 @@ namespace CDriveCleaner
         public static bool HasBidi(string s) { return !string.IsNullOrEmpty(s) && s.Any(IsBidi); }
 
         // for whole messages: only the letters that reorder text around them (embeddings, overrides, isolates) become [?];
-        // the plain left-to-right / right-to-left marks stay, the Hebrew and Arabic texts use them
+        // the plain left-to-right / right-to-left marks stay, the Hebrew texts use them
         public static bool IsOverride(char c) { return (c >= '\u202A' && c <= '\u202E') || (c >= '\u2066' && c <= '\u2069'); }
         public static string NoOverrides(string s)
         {

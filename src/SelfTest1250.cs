@@ -508,23 +508,20 @@ namespace CDriveCleaner
             });
 
             // ---------- languages ----------
-            Run(check, "Languages: Arabic (right to left), Russian and Spanish translate the main screens, keep numbers in their texts, and leave the rest in English; Hebrew is unchanged", () =>
+            Run(check, "Languages: English and Hebrew (right to left) only; a PC set to Arabic, Russian or Spanish before 1.2.73 shows English", () =>
             {
                 string keep = Lang.Code;
                 try
                 {
-                    if (!Lang.MoreTableOk || Lang.MoreCount < 150) return "table";
-                    Lang.Init("ru");
-                    if (Lang.T("Cleaner") != "Очистка" || !Lang.T("Free 1.2 GB safely").StartsWith("Освободить 1.2 GB") || Lang.Rtl || Lang.Hebrew || Lang.T("Some text nobody translated") != "Some text nobody translated") return "ru";
-                    if (Lang.MailT("Cleaner") != "Cleaner") return "emails stay English";
-                    Lang.Init("ar");
-                    if (!Lang.Rtl || Lang.T("Dashboard") != "لوحة التحكم" || Lang.T("Clean 3 (1.2 GB)") != "تنظيف 3 (1.2 GB)") return "ar";
-                    Lang.Init("es");
-                    if (Lang.T("Settings") != "Configuración" || Lang.T("Freed 2 GB · 40 GB in all") != "Liberado 2 GB · 40 GB en total") return "es: " + Lang.T("Freed 2 GB · 40 GB in all");
+                    if (string.Join(",", Lang.Codes) != "en,he") return "codes: " + string.Join(",", Lang.Codes);
+                    foreach (var old in new[] { "ar", "ru", "es", "xx" })
+                    {
+                        Lang.Init(old);
+                        if (Lang.Code != "en" || Lang.On || Lang.Rtl || Lang.T("Cleaner") != "Cleaner") return old + " isn't English";
+                    }
                     Lang.Init("he");
-                    if (Lang.T("Cleaner") != "ניקוי" || !Lang.Rtl) return "he";
-                    Lang.Init("xx");
-                    if (Lang.Code != "en" || Lang.T("Cleaner") != "Cleaner") return "unknown language";
+                    if (Lang.T("Cleaner") != "ניקוי" || !Lang.Rtl || !Lang.Hebrew || Lang.MailT("Cleaner") != "ניקוי") return "he";
+                    if (Lang.T("Some text nobody translated") != "Some text nobody translated") return "untranslated text";
                     return null;
                 }
                 finally { Lang.Code = keep; }

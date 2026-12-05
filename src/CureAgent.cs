@@ -270,7 +270,7 @@ namespace CDriveCleaner
                     foreach (var it in Catalog.Build().Where(i => !i.Privacy))
                     {
                         // an account's own item: its folder is in "Where", or the item says so (Teams, developer caches, other
-                        // apps' caches... show no path); before 1.2.72 those were counted for the first account only
+                        // apps' caches... show no path); before 1.2.73 those were counted for the first account only
                         bool own = prof != null && (it.PerAccount || (it.Where ?? "").IndexOf(prof, StringComparison.OrdinalIgnoreCase) >= 0);
                         if (!own && !first) continue;   // the PC's items: measured once
                         long b;

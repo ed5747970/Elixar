@@ -401,7 +401,7 @@ namespace CDriveCleaner
                 string keep = Lang.Code;
                 try
                 {
-                    foreach (var lang in new[] { "he", "ar", "ru", "es" })
+                    foreach (var lang in new[] { "he" })
                     {
                         Lang.Init(lang);
                         foreach (var w in words) { string t = Lang.T(w); if (t == w || t.Contains("refused") || t.Contains("hard link") || t.Contains("in the way") || t.Contains("more") || t.Contains("Check now")) return "not in " + lang + ": " + w + " -> " + t; }

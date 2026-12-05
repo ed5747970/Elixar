@@ -41,7 +41,7 @@ namespace CDriveCleaner
 
         static string BaseDir { get { return Paths.Data; } }
         // the same log as the window's (Logs shows both), in the folder only administrators can read: it names your files and
-        // apps. Before 1.2.72 the scheduled parts kept writing next to the settings, which every account can read.
+        // apps. Before 1.2.73 the scheduled parts kept writing next to the settings, which every account can read.
         static string LogFile { get { return Paths.LogIn("cleaner-log.txt"); } }
         public static string HistoryFile { get { return Path.Combine(BaseDir, "auto-clean-history.txt"); } }
 
