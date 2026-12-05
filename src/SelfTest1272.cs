@@ -344,6 +344,40 @@ namespace CDriveCleaner
                 finally { GoldenImage.AnswerCandidatesOverride = null; try { if (Directory.Exists(real)) Directory.Delete(real, false); } catch { } }
             });
 
+            Run(check, "Free-space wipe: a link put where its folder goes (to Windows' folders, say) is removed as a link; the fill files go only onto the drive being wiped", () =>
+            {
+                if (!Win.IsWindows) return null;
+                string wroot = Path.Combine(R, "wroot"), victim = Path.Combine(R, "wvictim"), wdir = Path.Combine(wroot, SecureWipe.FolderName);
+                Directory.CreateDirectory(wroot); Directory.CreateDirectory(victim);
+                File.WriteAllText(Path.Combine(victim, "0.tmp"), "keep");
+                var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c mklink /J \"" + wdir + "\" \"" + victim + "\"") { UseShellExecute = false, CreateNoWindow = true });
+                p.WaitForExit(10000);
+                if (!Directory.Exists(wdir)) return null;   // junctions not available here
+                string err; long n = SecureWipe.FillForTest(wroot, 12L << 20, out err);
+                if (File.ReadAllText(Path.Combine(victim, "0.tmp")) != "keep") return "a file behind the link was overwritten";
+                if (n <= 0) return "nothing written: " + err;
+                if (Directory.Exists(wdir) && (new DirectoryInfo(wdir).Attributes & FileAttributes.ReparsePoint) != 0) return "the link is still there";
+                return null;
+            });
+
+            Run(check, "Undo, putting back: no folder is made through a link in the way, not even an empty one", () =>
+            {
+                if (!Win.IsWindows) return null;
+                string box = Path.Combine(R, "undo-src"), back = Path.Combine(R, "undo-back"), victim = Path.Combine(R, "undo-victim");
+                Directory.CreateDirectory(box); Directory.CreateDirectory(back); Directory.CreateDirectory(victim);
+                string f = Path.Combine(box, "doc.txt"); File.WriteAllText(f, "mine");
+                string link = Path.Combine(back, "a");
+                var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c mklink /J \"" + link + "\" \"" + victim + "\"") { UseShellExecute = false, CreateNoWindow = true });
+                p.WaitForExit(10000);
+                if (!Directory.Exists(link)) return null;
+                var said = new List<string>();
+                long moved = Quarantine.MoveTree(f, Path.Combine(link, "new", "doc.txt"), s => said.Add(s));
+                if (moved != 0) return "moved through the link";
+                if (Directory.Exists(Path.Combine(victim, "new"))) return "a folder was made behind the link";
+                if (!File.Exists(f)) return "the file was lost";
+                return null;
+            });
+
             Run(check, "Measuring several at once: Windows' folder lists and your profile are made once, safely, from many threads", () =>
             {
                 var errors = new List<string>();

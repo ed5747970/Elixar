@@ -251,7 +251,10 @@ namespace CDriveCleaner
             long total = 0;
             if (File.Exists(src))
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(dst));
+                // the folders on the way back are made only where no link is in the way (nothing made through a link, not even
+                // an empty folder in Windows' own folders)
+                try { SafeFile.MakeDir(Path.GetDirectoryName(dst)); }
+                catch (Exception ex) { if (log != null) log("  Skipped " + src + ": " + ex.Message); return 0; }
                 long len = 0;
                 try { len = new FileInfo(src).Length; } catch { }
                 if (!SafeDelete.RealPathMatches(src)) { if (log != null) log("  Skipped " + src + ": a link was in the way"); return 0; }
@@ -273,7 +276,8 @@ namespace CDriveCleaner
             if (!Directory.Exists(src)) return 0;
             var di = new DirectoryInfo(src);
             if ((di.Attributes & FileAttributes.ReparsePoint) != 0) return 0;   // never follow links
-            Directory.CreateDirectory(dst);
+            try { SafeFile.MakeDir(dst); }
+            catch (Exception ex) { if (log != null) log("  Skipped " + src + ": " + ex.Message); return 0; }
             try { foreach (var f in di.GetFiles()) total += MoveTree(f.FullName, Path.Combine(dst, f.Name), log); }
             catch (Exception ex) { if (log != null) log("  Skipped the files in " + src + ": " + ex.Message); }
             try { foreach (var d in di.GetDirectories()) total += MoveTree(d.FullName, Path.Combine(dst, d.Name), log); }

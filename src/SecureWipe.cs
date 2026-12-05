@@ -124,6 +124,12 @@ namespace CDriveCleaner
             return r;
         }
 
+        // self-test: a fill that leaves `room` bytes free less than now (a few MB), into the given folder
+        public static long FillForTest(string root, long room, out string error)
+        {
+            return Fill(root, false, Math.Max(0, FreeOf(root) - room), null, CancellationToken.None, out error);
+        }
+
         // fills the free space with files Windows deletes when they are closed; returns the bytes written
         static long Fill(string root, bool random, long reserve, Action<long, long> progress, CancellationToken tok, out string error)
         {
@@ -132,9 +138,25 @@ namespace CDriveCleaner
             var open = new List<FileStream>();
             long written = 0, total = Math.Max(1, FreeOf(root) - reserve);
             var buf = new byte[4 << 20];
+            IDisposable held = null;
             try
             {
-                Directory.CreateDirectory(dir);
+                if (Win.IsWindows)
+                {
+                    // On a drive other than C:, any account may make folders at the top. A folder of this name made by someone
+                    // else, or a link put there (to C:\Windows\System32, say), would take the fill files - written as
+                    // administrator - somewhere else, and fill that drive instead. So: a link or a leftover goes first (a link as
+                    // a link, never what it leads to), the folder is made for administrators only (nobody else can rename or
+                    // swap it), held open while the files are written, and checked to really be on this drive.
+                    if ((Directory.Exists(dir) || File.Exists(dir)) && !SafeDelete.Delete(dir)) throw new IOException(dir + " is in the way and couldn't be removed.");
+                    if (!Locked.Lock(dir)) throw new IOException(dir + " couldn't be made for administrators only.");
+                    held = SafeDelete.HoldParents(Path.Combine(dir, "x"));
+                    string real = SafeDelete.RealPath(dir);
+                    if (held == null || real == null || !SafeDelete.Same(real, SafeDelete.LongName(Path.GetFullPath(dir))) ||
+                        !string.Equals(Path.GetPathRoot(real), Path.GetPathRoot(Path.GetFullPath(root)), StringComparison.OrdinalIgnoreCase))
+                        throw new IOException(dir + " leads somewhere else.");
+                }
+                else Directory.CreateDirectory(dir);
                 try { new DirectoryInfo(dir).Attributes |= FileAttributes.Hidden; } catch { }
                 bool full = false;
                 for (int n = 0; !full && !tok.IsCancellationRequested; n++)
@@ -162,6 +184,7 @@ namespace CDriveCleaner
             finally
             {
                 foreach (var fs in open) try { fs.Dispose(); } catch { }   // closing deletes each file
+                if (held != null) held.Dispose();
                 // its own folder, if empty, by handle: the drive's top folder may be one anyone can write to
                 try { if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) SafeDelete.RemoveEmptyDir(dir); } catch { }
             }
