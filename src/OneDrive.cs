@@ -156,17 +156,17 @@ namespace CDriveCleaner
             {
                 string full = Path.GetFullPath(path);
                 if (!full.StartsWith(a.Folder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase) || full.Contains("\\..")) return false;
-                WIN32_FIND_DATA d;
-                IntPtr h = FindFirstFileExW(SafeDelete.Long(full), 1, out d, 0, IntPtr.Zero, 0);
-                if (h == new IntPtr(-1)) return false;
-                FindClose(h);
-                // still a OneDrive file, still on this PC, not "Always keep on this device"
-                if ((d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 || (d.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0 || !CloudTag(d.dwReserved0)) return false;
-                if ((d.dwFileAttributes & FILE_ATTRIBUTE_PINNED) != 0) return false;
-                uint attrs = (d.dwFileAttributes & ~FILE_ATTRIBUTE_PINNED) | FILE_ATTRIBUTE_UNPINNED;
-                // SetFileAttributes takes only these bits; the cloud marks themselves are kept by OneDrive
-                attrs &= 0x1 | 0x2 | 0x4 | 0x20 | 0x80 | 0x100 | 0x2000 | FILE_ATTRIBUTE_PINNED | FILE_ATTRIBUTE_UNPINNED;
-                return SetFileAttributesW(SafeDelete.Long(full), attrs == 0 ? 0x80u : attrs);
+                // looked at and changed through one handle, checked to really be this file (never through a folder swapped for a link)
+                return SafeDelete.SetAttributes(full, (attrs0, tag) =>
+                {
+                    // still a OneDrive file, still on this PC, not "Always keep on this device"
+                    if ((attrs0 & FILE_ATTRIBUTE_DIRECTORY) != 0 || (attrs0 & FILE_ATTRIBUTE_REPARSE_POINT) == 0 || !CloudTag(tag)) return null;
+                    if ((attrs0 & FILE_ATTRIBUTE_PINNED) != 0) return null;
+                    uint attrs = (attrs0 & ~FILE_ATTRIBUTE_PINNED) | FILE_ATTRIBUTE_UNPINNED;
+                    // only these bits can be set; the cloud marks themselves are kept by OneDrive
+                    attrs &= 0x1 | 0x2 | 0x4 | 0x20 | 0x80 | 0x100 | 0x2000 | FILE_ATTRIBUTE_PINNED | FILE_ATTRIBUTE_UNPINNED;
+                    return attrs == 0 ? 0x80u : attrs;
+                });
             }
             catch { return false; }
         }

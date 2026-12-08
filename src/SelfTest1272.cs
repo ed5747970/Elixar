@@ -361,6 +361,107 @@ namespace CDriveCleaner
                 return null;
             });
 
+            Run(check, "OneDrive \"online-only\" and other attribute changes go through a handle checked to be the file itself: a folder swapped for a link, or a link file, never passes the change on to a Windows file", () =>
+            {
+                if (!Win.IsWindows) return null;
+                string od = Path.Combine(R, "od"), victim = Path.Combine(R, "od-victim");
+                Directory.CreateDirectory(od); Directory.CreateDirectory(victim);
+                string vf = Path.Combine(victim, "kernel.dll"); File.WriteAllText(vf, "sys");
+                var before = File.GetAttributes(vf);
+                // a plain file in a real folder: the change is made (the decide step sees its real attributes)
+                string own = Path.Combine(od, "own.txt"); File.WriteAllText(own, "x");
+                uint seen = 0;
+                if (!SafeDelete.SetAttributes(own, (a, tag) => { seen = a; return a | 0x2; })) return "a plain file couldn't be changed";
+                if ((File.GetAttributes(own) & FileAttributes.Hidden) == 0) return "the change didn't land";
+                if ((seen & 0x10) != 0) return "saw a folder";
+                File.SetAttributes(own, FileAttributes.Normal);
+                // not a OneDrive file: "online-only" leaves it alone
+                if (OneDrive.MakeOnlineOnly(own, new OneDriveAccount { Folder = od })) return "a file that isn't OneDrive's was changed";
+                // a folder in the path is a link to somewhere else: refused, the file behind it untouched
+                string link = Path.Combine(od, "sub");
+                var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c mklink /J \"" + link + "\" \"" + victim + "\"") { UseShellExecute = false, CreateNoWindow = true });
+                p.WaitForExit(10000);
+                if (!Directory.Exists(link)) return null;   // junctions not available here
+                bool asked = false;
+                if (SafeDelete.SetAttributes(Path.Combine(link, "kernel.dll"), (a, tag) => { asked = true; return a | 0x2 | 0x4 | 0x1; })) return "changed a file through a link";
+                if (asked) return "looked at a file through a link";
+                if (File.GetAttributes(vf) != before) return "the file behind the link was changed";
+                if (OneDrive.MakeOnlineOnly(Path.Combine(link, "kernel.dll"), new OneDriveAccount { Folder = od })) return "online-only went through the link";
+                if (File.GetAttributes(vf) != before) return "the file behind the link was changed by online-only";
+                // the link itself, named as the file: what's opened is the link entry, never the folder behind it
+                uint linkAttrs = 0; uint linkTag = 0;
+                SafeDelete.SetAttributes(link, (a, tag) => { linkAttrs = a; linkTag = tag; return null; });
+                if (linkAttrs != 0 && (linkAttrs & 0x400) == 0) return "followed the link instead of opening it";
+                if (linkAttrs != 0 && linkTag != 0xA0000003) return "wrong tag for a junction: " + linkTag.ToString("X");
+                if ((File.GetAttributes(victim) & FileAttributes.Hidden) != 0) return "the folder behind the link was changed";
+                return null;
+            });
+
+            Run(check, "A folder swapped for a link just after it was checked (the race a local attacker would try): delete, remove-empty-folder, attribute change and the file shredder all refuse, the files behind the link stay as they were", () =>
+            {
+                if (!Win.IsWindows) return null;
+                string box = Path.Combine(R, "race"), victim = Path.Combine(R, "race-victim");
+                Directory.CreateDirectory(box); Directory.CreateDirectory(victim);
+                File.WriteAllText(Path.Combine(victim, "a.txt"), "keep"); Directory.CreateDirectory(Path.Combine(victim, "e"));
+                int n = 0, swapAt = 1; bool linked = false;
+                Func<bool> reset = () =>
+                {
+                    SafeDelete.RaceForTest = null;
+                    try { if (Directory.Exists(box) && (new DirectoryInfo(box).Attributes & FileAttributes.ReparsePoint) != 0) Directory.Delete(box, false); } catch { }
+                    try { if (Directory.Exists(box + "-old")) Directory.Delete(box + "-old", true); } catch { }
+                    Directory.CreateDirectory(box); File.WriteAllText(Path.Combine(box, "a.txt"), "mine"); Directory.CreateDirectory(Path.Combine(box, "e"));
+                    n = 0; linked = false;
+                    SafeDelete.RaceForTest = () =>
+                    {
+                        if (++n != swapAt) return;
+                        Directory.Move(box, box + "-old");
+                        var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c mklink /J \"" + box + "\" \"" + victim + "\"") { UseShellExecute = false, CreateNoWindow = true });
+                        p.WaitForExit(10000);
+                        linked = Directory.Exists(box) && (new DirectoryInfo(box).Attributes & FileAttributes.ReparsePoint) != 0;
+                    };
+                    return true;
+                };
+                Func<string> victimOk = () =>
+                {
+                    if (!File.Exists(Path.Combine(victim, "a.txt")) || File.ReadAllText(Path.Combine(victim, "a.txt")) != "keep") return "the file behind the link was changed or deleted";
+                    if ((File.GetAttributes(Path.Combine(victim, "a.txt")) & (FileAttributes.Hidden | FileAttributes.System)) != 0) return "the file behind the link got new attributes";
+                    if (!Directory.Exists(Path.Combine(victim, "e"))) return "the folder behind the link was removed";
+                    return null;
+                };
+                try
+                {
+                    reset();
+                    if (SafeDelete.Delete(Path.Combine(box, "a.txt"))) return linked ? "delete went through the link" : null;
+                    if (!linked) return null;   // junctions not available here
+                    string bad = victimOk(); if (bad != null) return "delete: " + bad;
+
+                    reset();
+                    if (SafeDelete.RemoveEmptyDir(Path.Combine(box, "e"))) return "remove-empty-folder went through the link";
+                    bad = victimOk(); if (bad != null) return "remove folder: " + bad;
+
+                    reset();
+                    if (SafeDelete.SetAttributes(Path.Combine(box, "a.txt"), (a, t) => a | 0x6)) return "attributes changed through the link";
+                    bad = victimOk(); if (bad != null) return "attributes: " + bad;
+
+                    reset(); swapAt = 2;   // the shredder: first its read-only step, then the check of the file it holds open
+                    string err;
+                    if (SecureWipe.Shred(Path.Combine(box, "a.txt"), 1, out err)) return "the shredder went through the link";
+                    bad = victimOk(); if (bad != null) return "shredder: " + bad;
+                    if (n < 2) return "the shredder never reached its second check (" + err + ")";
+
+                    // and with nothing swapped, the same calls still work
+                    SafeDelete.RaceForTest = null; swapAt = 99; reset(); SafeDelete.RaceForTest = null;
+                    if (!SecureWipe.Shred(Path.Combine(box, "a.txt"), 1, out err)) return "a normal shred failed: " + err;
+                    if (!SafeDelete.RemoveEmptyDir(Path.Combine(box, "e"))) return "a normal empty folder wasn't removed";
+                    return victimOk();
+                }
+                finally
+                {
+                    SafeDelete.RaceForTest = null;
+                    try { if (Directory.Exists(box) && (new DirectoryInfo(box).Attributes & FileAttributes.ReparsePoint) != 0) Directory.Delete(box, false); } catch { }
+                }
+            });
+
             Run(check, "Undo, putting back: no folder is made through a link in the way, not even an empty one", () =>
             {
                 if (!Win.IsWindows) return null;

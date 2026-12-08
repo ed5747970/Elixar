@@ -262,8 +262,13 @@ namespace CDriveCleaner
             long size = 0;
             try
             {
-                if ((File.GetAttributes(full) & FileAttributes.ReadOnly) != 0) File.SetAttributes(full, File.GetAttributes(full) & ~FileAttributes.ReadOnly);
-                string expected = Win.IsWindows ? SafeDelete.RealPath(full) : full;
+                // read-only taken off through a checked handle (by name, a folder swapped for a link would pass it to a Windows file)
+                if (Win.IsWindows) { if (!SafeDelete.SetAttributes(full, (at, tag) => (at & 0x410) != 0 ? (uint?)null : (at & 0x1) == 0 ? 0u /* 0 = leave as is */ : ((at & 0x31A6u) == 0 ? 0x80u : (at & 0x31A6u)))) { error = "a link is in the way"; return false; } }
+                else if ((File.GetAttributes(full) & FileAttributes.ReadOnly) != 0) File.SetAttributes(full, File.GetAttributes(full) & ~FileAttributes.ReadOnly);
+                // the file's own name, spelled out - never where it leads: a folder above swapped for a link after the checks
+                // would otherwise be followed here and the file behind it (another account's, or Windows') overwritten
+                if (SafeDelete.RaceForTest != null) SafeDelete.RaceForTest();
+                string expected = Win.IsWindows ? SafeDelete.LongName(full) : full;
                 using (var fs = new FileStream(full, FileMode.Open, FileAccess.ReadWrite, FileShare.None, 1 << 16, FileOptions.WriteThrough))
                 {
                     // held open with no sharing: check it is still the same file in the same place

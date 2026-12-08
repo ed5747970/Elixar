@@ -471,12 +471,55 @@ namespace CDriveCleaner
         [StructLayout(LayoutKind.Sequential)]
         struct FILE_DISPOSITION_INFO { [MarshalAs(UnmanagedType.U1)] public bool DeleteFile; }
 
+        [StructLayout(LayoutKind.Sequential)]
+        struct FILE_ATTRIBUTE_TAG_INFO { public uint FileAttributes, ReparseTag; }
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool GetFileInformationByHandleEx(SafeFileHandle h, int cls, out FILE_ATTRIBUTE_TAG_INFO info, uint size);
+
+        // Changes a file's attributes as administrator the way a delete is done: through a handle checked to really be this file.
+        // "Look, then change by name" leaves a moment in which a folder above can become a link, and the change - with bits the
+        // one who set that up chose (hidden, system, read-only) - would land on a Windows file of the same name.
+        // decide(attributes, reparse tag) gives the new attributes, or null to leave the file alone.
+        public static bool SetAttributes(string path, Func<uint, uint, uint?> decide)
+        {
+            if (!Win.IsWindows) return false;
+            string full = Path.GetFullPath(path);
+            if (Protect.IsProtected(full)) return false;
+            string parent = Path.GetDirectoryName(full);
+            if (parent == null) return false;
+            if (!NoLinks(parent)) { Blocked++; return false; }
+            if (RaceForTest != null) RaceForTest();
+            // what the handle must show is the folder's own name, never a second look at where it leads:
+            // a link swapped in after the check above would be followed by that second look, and then trusted
+            string realParent = LongName(parent);
+            if (realParent == null) return false;
+            string expected = realParent.TrimEnd('\\') + "\\" + Path.GetFileName(full);
+            if (Protect.IsProtected(expected)) return false;
+            // opened the way Windows' own SetFileAttributes opens it - the entry itself, never what a link at the end leads to -
+            // then checked to sit where its name says; decide() sees its real reparse tag (a link's tag is not OneDrive's)
+            using (var h = CreateFileW(Long(full), FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | 4,
+                                       IntPtr.Zero, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, IntPtr.Zero))
+            {
+                if (h.IsInvalid) return false;
+                if (!Same(Final(h), expected)) { Blocked++; return false; }
+                FILE_ATTRIBUTE_TAG_INFO t;
+                if (!GetFileInformationByHandleEx(h, 9 /* FileAttributeTagInfo */, out t, (uint)Marshal.SizeOf(typeof(FILE_ATTRIBUTE_TAG_INFO)))) return false;
+                uint? now = decide(t.FileAttributes, t.ReparseTag);
+                if (now == null) return false;
+                var bi = new FILE_BASIC_INFO { FileAttributes = now.Value };   // times left at 0: unchanged
+                return SetFileInformationByHandle(h, 0, ref bi, (uint)Marshal.SizeOf(typeof(FILE_BASIC_INFO)));
+            }
+        }
+
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern bool GetFileInformationByHandleEx(SafeFileHandle h, int cls, out FILE_BASIC_INFO info, uint size);
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern bool SetFileInformationByHandle(SafeFileHandle h, int cls, ref FILE_BASIC_INFO info, uint size);
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern bool SetFileInformationByHandle(SafeFileHandle h, int cls, ref FILE_DISPOSITION_INFO info, uint size);
+
+        // self-test only: runs just after the "no links" check, where a test swaps a folder for a link
+        public static volatile Action RaceForTest;
 
         internal static string Long(string p) { return p.StartsWith(@"\\?\") ? p : p.StartsWith(@"\\") ? @"\\?\UNC\" + p.Substring(2) : @"\\?\" + p; }
 
@@ -532,7 +575,7 @@ namespace CDriveCleaner
             {
                 string full = Path.GetFullPath(path);
                 if (!NoLinks(Path.GetDirectoryName(full))) return false;
-                string parent = RealPath(Path.GetDirectoryName(full));
+                string parent = LongName(Path.GetDirectoryName(full));   // the name, not where it leads (see Delete)
                 using (var h = CreateFileW(Long(full), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | 4, IntPtr.Zero, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, IntPtr.Zero))
                     return !h.IsInvalid && parent != null && Same(Final(h), parent.TrimEnd('\\') + "\\" + Path.GetFileName(full));
             }
@@ -582,7 +625,8 @@ namespace CDriveCleaner
             string parent = Path.GetDirectoryName(full.TrimEnd('\\'));
             if (parent == null) return false;
             if (!NoLinks(parent)) { Blocked++; return false; }   // a link somewhere above it could lead into Windows' folders
-            string realParent = RealPath(parent);
+            if (RaceForTest != null) RaceForTest();
+            string realParent = LongName(parent);   // the name, not a second look at where it leads (see Delete)
             if (realParent == null) return false;
             string expected = realParent.TrimEnd('\\') + "\\" + Path.GetFileName(full.TrimEnd('\\'));
             if (Protect.IsProtected(expected)) return false;
@@ -601,7 +645,10 @@ namespace CDriveCleaner
             string parent = Path.GetDirectoryName(full);
             if (parent == null) return false;
             if (!NoLinks(parent)) { Blocked++; return false; }
-            string realParent = RealPath(parent);
+            if (RaceForTest != null) RaceForTest();
+            // what the handle must show is the folder's own name, never a second look at where it leads:
+            // a link swapped in after the check above would be followed by that second look, and then trusted
+            string realParent = LongName(parent);
             if (realParent == null) return false;
             string expected = realParent.TrimEnd('\\') + "\\" + Path.GetFileName(full);
             if (Protect.IsProtected(expected)) return false;

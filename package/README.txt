@@ -1,4 +1,4 @@
-ELIXAR  (version 1.2.73)
+ELIXAR  (version 1.2.74)
 The cure for a cluttered PC
 Made by Elisar
 =======================
@@ -57,6 +57,14 @@ NEW IN 1.2.66
 - Tools > Old accounts: accounts nobody signed in to for 6 months on a
   shared PC. Nothing ticked, asks twice, Windows' own profile removal.
 
+NEW IN 1.2.74
+- Security: checked against the holes made public in December 2026.
+  A narrow timing trick is closed: a folder swapped for a link in the
+  split second after Elixar checked it is always caught, so a delete,
+  shred or OneDrive "online-only" can never land on a Windows file or
+  another account's file. OneDrive "online-only" and the shredder now
+  change files through the same checked handle as every delete.
+
 NEW IN 1.2.73
 - Two languages: English and Hebrew. Arabic, Russian and Spanish are no
   longer offered; a PC set to one of them shows English.
@@ -70,7 +78,7 @@ NEW IN 1.2.73
   letters are shown as [?]; a crafted startup or menu entry can't hide
   the others; the scheduled clean's log and the sites you stay signed in
   to are readable by administrators only.
-- The full list is in the User Guide's version history (1.2.66 to 1.2.73).
+- The full list is in the User Guide's version history (1.2.66 to 1.2.74).
 
 NEW IN 1.2.65
 - PC health: Ignore now sticks for an app whose name has a symbol in it
