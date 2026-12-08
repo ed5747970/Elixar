@@ -400,7 +400,9 @@ namespace CDriveCleaner
             Run(check, "A folder swapped for a link just after it was checked (the race a local attacker would try): delete, remove-empty-folder, attribute change and the file shredder all refuse, the files behind the link stay as they were", () =>
             {
                 if (!Win.IsWindows) return null;
-                string box = Path.Combine(R, "race"), victim = Path.Combine(R, "race-victim");
+                // in the user folder, outside AppData: the shredder (rightly) never works in AppData, where the test's own folder is
+                string home = Path.Combine(UserDirs.Home, "ElixarRaceTest-" + Guid.NewGuid().ToString("N").Substring(0, 6));
+                string box = Path.Combine(home, "race"), victim = Path.Combine(home, "race-victim");
                 Directory.CreateDirectory(box); Directory.CreateDirectory(victim);
                 File.WriteAllText(Path.Combine(victim, "a.txt"), "keep"); Directory.CreateDirectory(Path.Combine(victim, "e"));
                 int n = 0, swapAt = 1; bool linked = false;
@@ -459,6 +461,7 @@ namespace CDriveCleaner
                 {
                     SafeDelete.RaceForTest = null;
                     try { if (Directory.Exists(box) && (new DirectoryInfo(box).Attributes & FileAttributes.ReparsePoint) != 0) Directory.Delete(box, false); } catch { }
+                    try { if (!Directory.Exists(box) || (new DirectoryInfo(box).Attributes & FileAttributes.ReparsePoint) == 0) Directory.Delete(home, true); } catch { }   // never with a link inside
                 }
             });
 
