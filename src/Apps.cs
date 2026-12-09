@@ -96,6 +96,7 @@ namespace CDriveCleaner
             @"[A-Za-z]:\\[^""<>|*?\r\n]{0,1024}?\.(exe|dll|msi|bat|cmd|com|ps1|vbs|js)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase,
             TimeSpan.FromSeconds(2));
         public const int MaxCommand = 32767;   // Windows' longest command line
+        public const string TooLong = "(a command too long to check)";
 
         // the program files an uninstall command runs
         public static List<string> ProgramsIn(string uninstallString)
@@ -103,9 +104,9 @@ namespace CDriveCleaner
             string s = uninstallString ?? "";
             try { s = Environment.ExpandEnvironmentVariables(s); } catch { }
             // longer than any command Windows can run: not checked, reported as one unknown program (so it counts as risky)
-            if (s.Length > MaxCommand) return new List<string> { "(a command too long to check)" };
+            if (s.Length > MaxCommand) return new List<string> { TooLong };
             try { return ProgramPath.Matches(s).Cast<System.Text.RegularExpressions.Match>().Select(m => m.Value.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList(); }
-            catch (System.Text.RegularExpressions.RegexMatchTimeoutException) { return new List<string> { "(a command too long to check)" }; }
+            catch (System.Text.RegularExpressions.RegexMatchTimeoutException) { return new List<string> { TooLong }; }
         }
 
         // Windows' folder and Program Files: only administrators can change what is in them
@@ -123,7 +124,7 @@ namespace CDriveCleaner
         // running those as administrator could hand administrator rights to whatever replaced them
         public static List<string> RiskyPrograms(string uninstallString, Func<string, bool> signed)
         {
-            return ProgramsIn(uninstallString).Where(p => !InAdminFolder(p) && !signed(p)).ToList();
+            return ProgramsIn(uninstallString).Where(p => p == TooLong || (!InAdminFolder(p) && !signed(p))).ToList();   // unchecked = risky
         }
 
         // A location is only measured when it is a real app folder on C:, never a drive root or a shared system folder.

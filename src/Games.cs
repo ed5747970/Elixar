@@ -85,6 +85,8 @@ namespace CDriveCleaner
                         string id, name, dir;
                         if (!d.TryGetValue("AppState/appid", out id) || !Regex.IsMatch(id, @"^\d{1,10}$") || !d.TryGetValue("AppState/name", out name) || !d.TryGetValue("AppState/installdir", out dir)) continue;
                         if (id == "228980") continue;   // Steamworks Common Redistributables
+                        // the folder name comes from a file any program can change (Steam's folder is open to everyone): one plain name
+                        if (!Mover.PlainFolderName(dir)) continue;
                         var g = new Game { Name = name, Store = "Steam", Id = id, Folder = Path.Combine(Path.Combine(apps, "common"), dir), Bytes = Long(d, "AppState/SizeOnDisk") };
                         long lp = Long(d, "AppState/LastPlayed");
                         if (lp > 0) g.LastPlayed = new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(lp).ToLocalTime();

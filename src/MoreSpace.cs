@@ -518,12 +518,17 @@ namespace CDriveCleaner
             try
             {
                 string vdf = Path.Combine(Path.Combine(steamPath, "steamapps"), "libraryfolders.vdf");
-                if (File.Exists(vdf))
+                if (File.Exists(vdf) && new FileInfo(vdf).Length < (4 << 20))   // Steam's folder is open to everyone: a real one is small
                     foreach (Match m in VdfPair.Matches(File.ReadAllText(vdf)))
                         if (m.Groups["k"].Value == "path") libs.Add(m.Groups["v"].Value.Replace("\\\\", "\\"));
             }
             catch { }
             return libs.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        public static bool PlainFolderName(string dir)
+        {
+            return !string.IsNullOrEmpty(dir) && dir.IndexOfAny(new[] { '\\', '/', ':' }) < 0 && dir.Trim().Trim('.').Length > 0 && !dir.Contains("..");
         }
 
         public static SteamGame ParseManifest(string acfText, string library)
@@ -538,7 +543,7 @@ namespace CDriveCleaner
             }
             if (name == null || dir == null) return null;
             // the folder name comes from a file any program can change: one plain name, nothing that climbs out of the library
-            if (dir.Length == 0 || dir.IndexOfAny(new[] { '\\', '/', ':' }) >= 0 || dir.Trim().Trim('.').Length == 0 || dir.Contains("..")) return null;
+            if (!PlainFolderName(dir)) return null;
             return new SteamGame { Name = name, Library = library, Folder = Path.Combine(Path.Combine(Path.Combine(library, "steamapps"), "common"), dir), Bytes = size };
         }
 
@@ -550,6 +555,7 @@ namespace CDriveCleaner
                 {
                     foreach (var acf in Directory.GetFiles(Path.Combine(lib, "steamapps"), "appmanifest_*.acf"))
                     {
+                        if (new FileInfo(acf).Length > (1 << 20)) continue;
                         var g = ParseManifest(File.ReadAllText(acf), lib);
                         if (g != null) games.Add(g);
                     }

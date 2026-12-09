@@ -52,6 +52,37 @@ namespace CDriveCleaner
 
         static void Cure(string R, Action<bool, string> check)
         {
+            Run(check, "Cure Server: senders that send a request body a byte at a time (from anywhere on the network, before any sign-in) can't stall it: past the limit the answer is \"busy\" at once, it works again when they're gone, and Windows' waits are short", () =>
+            {
+                string dir = Path.Combine(R, "cure-slow"); if (Directory.Exists(dir)) Directory.Delete(dir, true); Directory.CreateDirectory(dir);
+                int port = FreePort(); string url = "http://127.0.0.1:" + port + "/";
+                int was = CureServer.MaxBodiesAtOnce; CureServer.MaxBodiesAtOnce = 2;
+                var srv = new CureServer { Https = false, Port = port, DataDir = dir, TokenHash = CureServer.HashToken("t") };
+                var slow = new List<System.Net.Sockets.TcpClient>();
+                try
+                {
+                    srv.Start();
+                    if (Win.IsWindows && srv.BodyWait != TimeSpan.FromSeconds(20)) return "Windows' wait for a body is " + srv.BodyWait;
+                    for (int i = 0; i < 2; i++)
+                    {
+                        var c = new System.Net.Sockets.TcpClient("127.0.0.1", port); slow.Add(c);
+                        var b = Encoding.ASCII.GetBytes("POST /api/v1/enroll HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 5000\r\n\r\n{\"to");
+                        c.GetStream().Write(b, 0, b.Length); c.GetStream().Flush();
+                    }
+                    System.Threading.Thread.Sleep(2500);
+                    string a; var w = System.Diagnostics.Stopwatch.StartNew();
+                    int code = Http("POST", url + "api/v1/enroll", Encoding.UTF8.GetBytes("{\"token\":\"wrong\",\"computer\":\"PC1\"}"), null, out a);
+                    if (code != 503) return "with the slow senders holding every place: " + code + " (expected busy)";
+                    if (w.ElapsedMilliseconds > 5000) return "the busy answer took " + w.ElapsedMilliseconds + " ms";
+                    foreach (var c in slow) c.Close();
+                    slow.Clear();
+                    for (int i = 0; i < 40 && code == 503; i++) { System.Threading.Thread.Sleep(250); code = Http("POST", url + "api/v1/enroll", Encoding.UTF8.GetBytes("{\"token\":\"wrong\",\"computer\":\"PC1\"}"), null, out a); }
+                    if (code != 403) return "after the slow senders left: " + code + " (expected the normal answer to a wrong token)";
+                    return null;
+                }
+                finally { foreach (var c in slow) try { c.Close(); } catch { } srv.Stop(); CureServer.MaxBodiesAtOnce = was; }
+            });
+
             Run(check, "Cure Agent and Cure Server: a PC enrolls with the token and sends signed reports; a wrong token, a wrong or old signature, a repeated report, too many reports and a too-big report are refused; a removed PC is refused and enrolls again", () =>
             {
                 string dir = Path.Combine(R, "cure"); if (Directory.Exists(dir)) Directory.Delete(dir, true); Directory.CreateDirectory(dir);

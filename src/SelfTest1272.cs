@@ -501,6 +501,26 @@ namespace CDriveCleaner
                 return null;
             });
 
+            Run(check, "Games: a Steam game file (in Steam's folder, which every program can change) naming its folder \"..\\..\\Windows\" is ignored, and a huge planted Steam file is skipped", () =>
+            {
+                string steam = Path.Combine(R, "steam-planted"), apps = Path.Combine(steam, "steamapps");
+                Directory.CreateDirectory(apps);
+                File.WriteAllText(Path.Combine(apps, "appmanifest_300.acf"), "\"AppState\" { \"appid\" \"300\" \"name\" \"Planted\" \"installdir\" \"..\\\\..\\\\..\\\\Windows\" \"SizeOnDisk\" \"1\" }");
+                File.WriteAllText(Path.Combine(apps, "appmanifest_301.acf"), "\"AppState\" { \"appid\" \"301\" \"name\" \"Real\" \"installdir\" \"RealGame\" \"SizeOnDisk\" \"1\" }");
+                using (var f = new FileStream(Path.Combine(apps, "appmanifest_302.acf"), FileMode.Create)) f.SetLength(2 << 20);
+                Games.SteamOverride = () => steam;
+                try
+                {
+                    var l = Games.Steam();
+                    if (l.Any(g => g.Name == "Planted" || g.Folder.Contains(".."))) return "a folder outside the library was listed: " + string.Join(", ", l.Select(g => g.Folder));
+                    if (!l.Any(g => g.Name == "Real")) return "a normal game was dropped";
+                    if (Mover.PlainFolderName("..") || Mover.PlainFolderName("a\\b") || Mover.PlainFolderName("C:x") || !Mover.PlainFolderName("Half-Life 2")) return "folder name rule";
+                    if (Mover.SteamLibraries(steam).Count != 1) return "libraries";
+                    return null;
+                }
+                finally { Games.SteamOverride = null; }
+            });
+
             Run(check, "Undo, putting back: no folder is made through a link in the way, not even an empty one", () =>
             {
                 if (!Win.IsWindows) return null;

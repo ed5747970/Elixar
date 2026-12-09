@@ -1,4 +1,4 @@
-ELIXAR  (version 1.2.75)
+ELIXAR  (version 1.2.76)
 The cure for a cluttered PC
 Made by Elisar
 =======================
@@ -57,6 +57,14 @@ NEW IN 1.2.66
 - Tools > Old accounts: accounts nobody signed in to for 6 months on a
   shared PC. Nothing ticked, asks twice, Windows' own profile removal.
 
+NEW IN 1.2.76
+- Security: huge crafted texts from other programs (an app's name or
+  uninstall command, a phone's app list, a company PC's error report)
+  can't freeze Elixar or the Cure Server any more.
+- Cure Server: many slow network senders can't stall it; it answers
+  "busy" at once, and Windows' waits are short.
+- Games: a Steam file naming a folder outside its library is ignored.
+
 NEW IN 1.2.75
 - Security: checked against the December 2026 Windows Installer and
   .NET Framework fixes, and the link tricks found in other cleaners
@@ -85,7 +93,7 @@ NEW IN 1.2.73
   letters are shown as [?]; a crafted startup or menu entry can't hide
   the others; the scheduled clean's log and the sites you stay signed in
   to are readable by administrators only.
-- The full list is in the User Guide's version history (1.2.66 to 1.2.75).
+- The full list is in the User Guide's version history (1.2.66 to 1.2.76).
 
 NEW IN 1.2.65
 - PC health: Ignore now sticks for an app whose name has a symbol in it
