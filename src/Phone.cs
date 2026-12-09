@@ -495,6 +495,7 @@ namespace CDriveCleaner
                 if (sec == "D") { disk.AppendLine(l); continue; }
                 if (sec == "T")
                 {
+                    if (l.Length > 4096) continue;   // from the phone: a real line is short (a crafted long one made this search slow)
                     var m = Regex.Match(l, "package=(\\S+) .*?lastTimeUsed=\"([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:]{8})\"");
                     DateTime t;
                     if (m.Success && DateTime.TryParseExact(m.Groups[2].Value, "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out t))

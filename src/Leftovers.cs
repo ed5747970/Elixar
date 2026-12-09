@@ -139,11 +139,21 @@ namespace CDriveCleaner
         }
 
         // ---------------- right after an uninstall: what that one app left behind ----------------
+        // The name comes from the app's own entry (for an app installed for your account, any program can write it). A real
+        // name is short: a crafted one of thousands of spaces made these searches take minutes, so it's cut first, and each
+        // search has a time limit.
         public static string StripVersion(string name)
         {
-            string s = Regex.Replace(name ?? "", @"\s*\((x64|x86|64-bit|32-bit|[a-z]{2}-[a-z]{2}|remove only)\)", "", RegexOptions.IgnoreCase);
-            s = Regex.Replace(s, @"\s+v?\d+(\.\d+)+.*$", "");
-            s = Regex.Replace(s, @"\s+(x64|x86|64-bit|32-bit)$", "", RegexOptions.IgnoreCase);
+            string s = name ?? "";
+            if (s.Length > 260) s = s.Substring(0, 260);
+            var t = TimeSpan.FromSeconds(1);
+            try
+            {
+                s = Regex.Replace(s, @"\s*\((x64|x86|64-bit|32-bit|[a-z]{2}-[a-z]{2}|remove only)\)", "", RegexOptions.IgnoreCase, t);
+                s = Regex.Replace(s, @"\s+v?\d+(\.\d+)+.*$", "", RegexOptions.None, t);
+                s = Regex.Replace(s, @"\s+(x64|x86|64-bit|32-bit)$", "", RegexOptions.IgnoreCase, t);
+            }
+            catch (RegexMatchTimeoutException) { }
             return s.Trim();
         }
 

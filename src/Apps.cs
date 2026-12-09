@@ -91,14 +91,21 @@ namespace CDriveCleaner
         }
 
         static readonly System.Text.RegularExpressions.Regex ProgramPath = new System.Text.RegularExpressions.Regex(
-            @"[A-Za-z]:\\[^""<>|*?\r\n]*?\.(exe|dll|msi|bat|cmd|com|ps1|vbs|js)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            // a path is at most 1024 characters here: unbounded, a crafted command of many "C:\" with no program in it makes this
+            // search take minutes to hours (each start reads to the end); the time limit is a last guard
+            @"[A-Za-z]:\\[^""<>|*?\r\n]{0,1024}?\.(exe|dll|msi|bat|cmd|com|ps1|vbs|js)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase,
+            TimeSpan.FromSeconds(2));
+        public const int MaxCommand = 32767;   // Windows' longest command line
 
         // the program files an uninstall command runs
         public static List<string> ProgramsIn(string uninstallString)
         {
             string s = uninstallString ?? "";
             try { s = Environment.ExpandEnvironmentVariables(s); } catch { }
-            return ProgramPath.Matches(s).Cast<System.Text.RegularExpressions.Match>().Select(m => m.Value.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            // longer than any command Windows can run: not checked, reported as one unknown program (so it counts as risky)
+            if (s.Length > MaxCommand) return new List<string> { "(a command too long to check)" };
+            try { return ProgramPath.Matches(s).Cast<System.Text.RegularExpressions.Match>().Select(m => m.Value.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList(); }
+            catch (System.Text.RegularExpressions.RegexMatchTimeoutException) { return new List<string> { "(a command too long to check)" }; }
         }
 
         // Windows' folder and Program Files: only administrators can change what is in them

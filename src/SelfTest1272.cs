@@ -474,6 +474,33 @@ namespace CDriveCleaner
                 }
             });
 
+            Run(check, "Text other programs write (an app's name and uninstall command, a phone's app list, a fleet PC's error text) can't freeze Elixar: crafted huge texts are handled in moments, normal ones as before", () =>
+            {
+                Func<Action, long> ms = a => { var w = System.Diagnostics.Stopwatch.StartNew(); a(); return w.ElapsedMilliseconds; };
+                string spaces = "a" + new string(' ', 200000) + "x";
+                string drives = "C:\\x " + string.Concat(Enumerable.Repeat("C:\\a ", 6500));
+                string bigDrives = "C:\\x " + string.Concat(Enumerable.Repeat("C:\\a ", 50000));
+                long t;
+                if ((t = ms(() => Leftovers.StripVersion(spaces))) > 3000) return "app name: " + t + " ms";
+                if (Leftovers.StripVersion("7-Zip 23.01 (x64)") != "7-Zip") return "app name no longer tidied: " + Leftovers.StripVersion("7-Zip 23.01 (x64)");
+                if ((t = ms(() => AppsData.ProgramsIn(drives))) > 3000) return "uninstall command: " + t + " ms";
+                if ((t = ms(() => AppsData.ProgramsIn(bigDrives))) > 3000) return "very long uninstall command: " + t + " ms";
+                if (AppsData.RiskyPrograms(bigDrives, p => true).Count != 1) return "a command too long to check isn't counted as risky";
+                var progs = AppsData.ProgramsIn("\"C:\\Program Files\\App\\unins000.exe\" /S");
+                if (progs.Count != 1 || progs[0] != "C:\\Program Files\\App\\unins000.exe") return "a normal uninstall command isn't read right: " + string.Join("|", progs);
+                List<StorageSplit> sp;
+                string phone = "==T\n" + string.Concat(Enumerable.Repeat("package=a ", 20000)) + "\n";
+                if ((t = ms(() => Android.ParseApps(phone, out sp))) > 3000) return "phone app list: " + t + " ms";
+#if BUSINESS
+                if ((t = ms(() => CureProtocol.NoPaths("C:\\" + new string(' ', 200000) + "x"))) > 3000) return "a PC's error text: " + t + " ms";
+                string np = CureProtocol.NoPaths("Access denied: C:\\Users\\dana\\AppData\\x.tmp");
+                if (np != "Access denied: <path>") return "a path in an error text isn't hidden: " + np;
+                string longPath = CureProtocol.NoPaths("Error at C:\\Users\\dana\\" + new string('d', 1500));
+                if (longPath.Contains("dana")) return "a path cut at the length limit shows the user name";
+#endif
+                return null;
+            });
+
             Run(check, "Undo, putting back: no folder is made through a link in the way, not even an empty one", () =>
             {
                 if (!Win.IsWindows) return null;
