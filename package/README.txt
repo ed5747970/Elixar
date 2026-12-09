@@ -1,4 +1,4 @@
-ELIXAR  (version 1.2.74)
+ELIXAR  (version 1.2.75)
 The cure for a cluttered PC
 Made by Elisar
 =======================
@@ -57,6 +57,13 @@ NEW IN 1.2.66
 - Tools > Old accounts: accounts nobody signed in to for 6 months on a
   shared PC. Nothing ticked, asks twice, Windows' own profile removal.
 
+NEW IN 1.2.75
+- Security: checked against the December 2026 Windows Installer and
+  .NET Framework fixes, and the link tricks found in other cleaners
+  this year. A file with a second name (hard link) is never given new
+  attributes as administrator. Installer test copies hide the
+  enrollment token in installer logs, as the released one does.
+
 NEW IN 1.2.74
 - Security: checked against the holes made public in December 2026.
   A narrow timing trick is closed: a folder swapped for a link in the
@@ -78,7 +85,7 @@ NEW IN 1.2.73
   letters are shown as [?]; a crafted startup or menu entry can't hide
   the others; the scheduled clean's log and the sites you stay signed in
   to are readable by administrators only.
-- The full list is in the User Guide's version history (1.2.66 to 1.2.74).
+- The full list is in the User Guide's version history (1.2.66 to 1.2.75).
 
 NEW IN 1.2.65
 - PC health: Ignore now sticks for an app whose name has a symbol in it

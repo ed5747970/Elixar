@@ -504,6 +504,8 @@ namespace CDriveCleaner
                 if (!Same(Final(h), expected)) { Blocked++; return false; }
                 FILE_ATTRIBUTE_TAG_INFO t;
                 if (!GetFileInformationByHandleEx(h, 9 /* FileAttributeTagInfo */, out t, (uint)Marshal.SizeOf(typeof(FILE_ATTRIBUTE_TAG_INFO)))) return false;
+                // a file with a second name (hard link) shares its attributes with the other name - maybe a Windows file: left alone
+                if ((t.FileAttributes & 0x10) == 0 && SmartScan.LinksOf(h) != 1) { Blocked++; return false; }
                 uint? now = decide(t.FileAttributes, t.ReparseTag);
                 if (now == null) return false;
                 var bi = new FILE_BASIC_INFO { FileAttributes = now.Value };   // times left at 0: unchanged

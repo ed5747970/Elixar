@@ -45,7 +45,7 @@
 </head>
 <body>
 <header><div class="wrap">
-  <div><h1>Elixar User Guide</h1><p>The cure for a cluttered PC &middot; made by Elisar &middot; version 1.2.74</p></div>
+  <div><h1>Elixar User Guide</h1><p>The cure for a cluttered PC &middot; made by Elisar &middot; version 1.2.75</p></div>
 </div></header>
 <main class="wrap">
 
@@ -604,6 +604,7 @@
 <h2 id="history">Version history</h2>
 <table>
   <tr><th>Date</th><th>Version</th><th>Changes</th></tr>
+  <tr><td>2026-12-09</td><td>1.2.75</td><td>Checked against the December 2026 Windows Installer and .NET Framework fixes and this year&rsquo;s link-following holes in other cleaners. A file with a second name (a hard link) is never given new attributes as administrator (that would change the other file too). The Business installer test copies now hide the enrollment token in installer logs, like the released installer always did.</td></tr>
   <tr><td>2026-12-08</td><td>1.2.74</td><td>Checked against the security holes made public in December 2026. Closed a narrow timing gap: when Elixar (as administrator) deletes a file, removes an empty folder, shreds a file or makes a OneDrive file online-only, a folder swapped for a link in the split second after it was checked is now always caught, so the change can never land on a Windows file or another account&rsquo;s file behind the link. OneDrive&rsquo;s &ldquo;online-only&rdquo; and the shredder&rsquo;s read-only step now change the file through the same checked handle as every delete.</td></tr>
   <tr><td>2026-12-05</td><td>1.2.73</td><td>Two languages: English and Hebrew (Arabic, Russian and Spanish are no longer offered; a PC set to one of them shows English). Faster scan: the cleaning list is measured several items at once (a slow one no longer holds up the rest), and folders are counted the fast Windows way (also past 260 characters). The log notes any item that takes over 5 seconds to measure. New in the Cleaner: AMD and Intel shader caches, LiveKernelReports (in Crash dumps), other apps built on Chromium, browsers&rsquo; website storage, more developer caches, game launcher caches, and old installers in Downloads. Security: names with hidden right-to-left letters are shown as [?] and flagged; &ldquo;Open folder&rdquo; never starts a program; code loaded into Elixar before it starts is noticed; a task with administrator rights only ever starts Elixar&rsquo;s protected copy; the Business installer never sets up the Cure Agent on a repair; Golden image answer files and the secure-wipe folder are deleted by handle, like every other delete (checked against the BleachBit and CCleaner link attacks of 2026).</td></tr>
   <tr><td>2026-11-21</td><td>1.2.71</td><td>Checked against the security holes made public in August&ndash;November 2026: Elixar turns on Windows 11&rsquo;s RedirectionGuard (it never goes through a folder link made without administrator rights, the trick behind this year&rsquo;s Defender and Windows Update holes), also in the Cure services; signature checks and the Startup lists never reach for a file on another computer (that would send your Windows sign-in there, like November&rsquo;s Outlook hole); the hosts check also knows the security sites blocked by this year&rsquo;s DNS-changer adware.</td></tr>

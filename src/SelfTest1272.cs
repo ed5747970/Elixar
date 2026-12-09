@@ -375,6 +375,15 @@ namespace CDriveCleaner
                 if ((File.GetAttributes(own) & FileAttributes.Hidden) == 0) return "the change didn't land";
                 if ((seen & 0x10) != 0) return "saw a folder";
                 File.SetAttributes(own, FileAttributes.Normal);
+                // a second name (hard link) for another file: its attributes are that file's too - refused
+                string hl = Path.Combine(od, "second-name.txt");
+                try { Sys.Run("cmd.exe", "/c mklink /H \"" + hl + "\" \"" + vf + "\"", 15000); } catch { }
+                if (File.Exists(hl))
+                {
+                    if (SafeDelete.SetAttributes(hl, (a, tag) => a | 0x6)) return "changed a file through its second name (hard link)";
+                    if (File.GetAttributes(vf) != before) return "the other name's file got new attributes";
+                    File.Delete(hl);
+                }
                 // not a OneDrive file: "online-only" leaves it alone
                 if (OneDrive.MakeOnlineOnly(own, new OneDriveAccount { Folder = od })) return "a file that isn't OneDrive's was changed";
                 // a folder in the path is a link to somewhere else: refused, the file behind it untouched
