@@ -1,4 +1,4 @@
-ELIXAR  (version 1.2.76)
+ELIXAR  (version 1.2.77)
 The cure for a cluttered PC
 Made by Elisar
 =======================
@@ -57,6 +57,16 @@ NEW IN 1.2.66
 - Tools > Old accounts: accounts nobody signed in to for 6 months on a
   shared PC. Nothing ticked, asks twice, Windows' own profile removal.
 
+NEW IN 1.2.77
+- Cleaner: Browser databases, packed tighter (Chrome, Edge, Brave,
+  Firefox). History, icons and autofill take less space and open
+  faster. Nothing in them is removed; passwords and cookies are never
+  opened; the old files go to Undo.
+- Cleaner: unpacked driver installers (C:\NVIDIA, C:\AMD), Adobe media
+  cache, iPhone and iPad update files, Java cache.
+- Clipboard item also clears Windows' clipboard history (Win+V);
+  pinned items stay.
+
 NEW IN 1.2.76
 - Security: huge crafted texts from other programs (an app's name or
   uninstall command, a phone's app list, a company PC's error report)
@@ -93,7 +103,7 @@ NEW IN 1.2.73
   letters are shown as [?]; a crafted startup or menu entry can't hide
   the others; the scheduled clean's log and the sites you stay signed in
   to are readable by administrators only.
-- The full list is in the User Guide's version history (1.2.66 to 1.2.76).
+- The full list is in the User Guide's version history (1.2.66 to 1.2.77).
 
 NEW IN 1.2.65
 - PC health: Ignore now sticks for an app whose name has a symbol in it

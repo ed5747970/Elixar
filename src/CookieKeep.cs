@@ -302,5 +302,91 @@ namespace CDriveCleaner
             return removed;
         }
         static long SafeLen(string f) { try { return new FileInfo(f).Length; } catch { return 0; } }
+
+        // ---- shrink the browsers' databases: what the browser itself does now and then (SQLite's VACUUM) ----
+        // History, icons, autofill and the like keep the space of deleted rows. Packed tight on a private copy, checked whole,
+        // and put in place only when the browser is closed and the copy is really smaller; the original goes to Undo.
+        // Nothing in them is removed. Passwords (Login Data) and cookies are never opened here.
+        public static readonly string[] ChromiumDbs = { "History", "Favicons", "Web Data", "Top Sites", "Shortcuts", "Network Action Predictor" };
+        public static readonly string[] FirefoxDbs = { "places.sqlite", "favicons.sqlite", "formhistory.sqlite" };
+        public static Func<bool, List<string>> ShrinkFilesOverride;   // self-test
+        public static List<string> ShrinkFiles(bool firefox)
+        {
+            if (ShrinkFilesOverride != null) return ShrinkFilesOverride(firefox);
+            if (!firefox) return Privacy.ProfileFiles(Privacy.BrowserRoots(), ChromiumDbs);
+            string ff = Path.Combine(UserDirs.Roaming, "Mozilla", "Firefox", "Profiles");
+            var l = new List<string>();
+            try
+            {
+                if (Directory.Exists(ff))
+                    foreach (var prof in Directory.GetDirectories(ff))
+                    {
+                        if ((new DirectoryInfo(prof).Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                        foreach (var n in FirefoxDbs) { string f = Path.Combine(prof, n); if (File.Exists(f)) l.Add(f); }
+                    }
+            }
+            catch { }
+            return l;
+        }
+
+        // the space a database keeps for deleted rows, read from its header (no SQLite needed): free pages x page size,
+        // plus a write-ahead log that hasn't been folded in yet
+        public static long FreeBytes(string f)
+        {
+            try
+            {
+                var h = new byte[100];
+                using (var fs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    if (fs.Read(h, 0, 100) != 100) return 0;
+                if (Encoding.ASCII.GetString(h, 0, 15) != "SQLite format 3") return 0;
+                long page = (h[16] << 8) | h[17]; if (page == 1) page = 65536;
+                long free = ((long)h[36] << 24) | ((long)h[37] << 16) | ((long)h[38] << 8) | h[39];
+                long wal = File.Exists(f + "-wal") ? SafeLen(f + "-wal") : 0;
+                return free * page + wal;
+            }
+            catch { return 0; }
+        }
+
+        public static long Shrink(IEnumerable<string> files, string[] procs, Action<string> log)
+        {
+            long saved = 0;
+            var list = files.Where(f => FreeBytes(f) > 0).ToList();
+            if (list.Count == 0) return 0;
+            var batch = Quarantine.Begin("Browser databases (packed tighter)", "browser-db", list.Sum(f => SafeLen(f)));
+            try
+            {
+                foreach (var f in list)
+                {
+                    string copy = null, name = Path.GetFileName(f);
+                    try
+                    {
+                        long before = SafeLen(f) + (File.Exists(f + "-wal") ? SafeLen(f + "-wal") : 0);
+                        copy = CopyIn(new CookieDb { File = f });
+                        using (var db = new SqliteDb(copy, false))
+                        {
+                            // the file is in your folders: its schema is not trusted to call functions while Elixar works on it
+                            try { db.Exec("PRAGMA trusted_schema = OFF"); } catch { }
+                            try { db.Exec("PRAGMA wal_checkpoint(TRUNCATE)"); } catch { }
+                            db.Exec("VACUUM");
+                            var ok = db.Rows("SELECT 0, quick_check FROM pragma_quick_check");
+                            if (ok.Count != 1 || ok[0].Value != "ok") throw new IOException("it isn't whole (" + (ok.Count > 0 ? ok[0].Value : "?") + "), so it was left as it was");
+                        }
+                        foreach (var sc in Sidecars) if (File.Exists(copy + sc)) { if (Win.IsWindows) SafeDelete.Delete(copy + sc); else File.Delete(copy + sc); }
+                        long after = SafeLen(copy);
+                        if (before - after < Math.Max(256 * 1024, before / 33)) { if (log != null) log("  " + name + ": already tight"); continue; }
+                        if (procs != null && procs.Length > 0 && Sys.FindProcesses(procs).Count > 0) { if (log != null) log("  " + name + ": the browser was opened, left as it was"); continue; }
+                        Quarantine.MoveIn(batch, f, log);
+                        foreach (var sc in Sidecars) if (File.Exists(f + sc)) Quarantine.MoveIn(batch, f + sc, log);
+                        CopyFile(copy, f);
+                        saved += before - after;
+                        if (log != null) log("  " + name + ": " + Fs.Fmt(before) + " -> " + Fs.Fmt(after));
+                    }
+                    catch (Exception e) { if (log != null) log("  " + name + ": not changed (" + e.Message + ")"); }
+                    finally { if (copy != null) DropWork(copy); }
+                }
+            }
+            finally { if (batch.Items.Count > 0) Quarantine.Commit(batch); else Quarantine.Discard(batch); }
+            return saved;
+        }
     }
 }

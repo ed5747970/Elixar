@@ -223,10 +223,104 @@ namespace CDriveCleaner
             return l;
         }
 
+        // ---- more space hogs other cleaners know ----
+        // NVIDIA's and AMD's driver installers unpack the whole installer on C: (often several GB) and leave it there.
+        // Only a folder that really looks like an unpacked installer counts (a setup program or driver files inside).
+        public static Func<string> SystemDriveOverride;   // self-test
+        static string SystemDrive { get { return SystemDriveOverride != null ? SystemDriveOverride() : Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.Windows)); } }
+        public static List<string> DriverExtracts()
+        {
+            var l = new List<string>();
+            try
+            {
+                string root = SystemDrive; if (string.IsNullOrEmpty(root)) return l;
+                foreach (var n in new[] { "NVIDIA", "AMD" })
+                {
+                    string d = Path.Combine(root, n);
+                    if (!Directory.Exists(d) || (new DirectoryInfo(d).Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                    if (LooksUnpackedInstaller(d, 0)) l.Add(d);
+                }
+            }
+            catch { }
+            return l;
+        }
+        static bool LooksUnpackedInstaller(string d, int depth)
+        {
+            try
+            {
+                foreach (var f in Directory.GetFiles(d))
+                {
+                    string n = Path.GetFileName(f);
+                    if (n.Equals("setup.exe", StringComparison.OrdinalIgnoreCase) || n.EndsWith(".inf", StringComparison.OrdinalIgnoreCase)) return true;
+                }
+                if (depth >= 4) return false;
+                foreach (var s in Directory.GetDirectories(d))
+                    if ((new DirectoryInfo(s).Attributes & FileAttributes.ReparsePoint) == 0 && LooksUnpackedInstaller(s, depth + 1)) return true;
+            }
+            catch { }
+            return false;
+        }
+
+        // Premiere Pro, After Effects, Media Encoder and Audition: their media cache (rebuilt when a project is opened)
+        public static List<string> AdobeMediaCaches()
+        {
+            string c = Path.Combine(UserDirs.Roaming, "Adobe", "Common");
+            return new[] { "Media Cache Files", "Media Cache", "Peak Files" }.Select(n => Path.Combine(c, n)).Where(RealDir).ToList();
+        }
+
+        // iPhone / iPad / iPod system updates iTunes or Apple Devices downloaded (5-8 GB each); downloaded again when needed
+        public static List<string> AppleDeviceUpdates()
+        {
+            var roots = new List<string> { Path.Combine(UserDirs.Roaming, "Apple Computer", "iTunes") };
+            try
+            {
+                string pk = Path.Combine(UserDirs.Local, "Packages");
+                if (Directory.Exists(pk))
+                    foreach (var d in Directory.GetDirectories(pk, "AppleInc.AppleDevices_*"))
+                        roots.Add(Path.Combine(d, "LocalCache", "Roaming", "Apple Computer", "iTunes"));
+            }
+            catch { }
+            var l = new List<string>();
+            foreach (var r in roots)
+                foreach (var n in new[] { "iPhone Software Updates", "iPad Software Updates", "iPod Software Updates" })
+                {
+                    string d = Path.Combine(r, n);
+                    if (!RealDir(d)) continue;
+                    try { l.AddRange(Directory.GetFiles(d, "*.ipsw")); } catch { }
+                }
+            return l;
+        }
+
+        public static List<string> JavaCache()
+        {
+            string d = Path.Combine(UserDirs.Home, "AppData", "LocalLow", "Sun", "Java", "Deployment", "cache");
+            return RealDir(d) ? new List<string> { d } : new List<string>();
+        }
+
+        static bool RealDir(string d)
+        {
+            try { return Directory.Exists(d) && (new DirectoryInfo(d).Attributes & FileAttributes.ReparsePoint) == 0; } catch { return false; }
+        }
+
         public static List<CleanItem> Items()
         {
             return new List<CleanItem>
             {
+                new CleanItem { Name = "Unpacked driver installers (C:\\NVIDIA, C:\\AMD)", Tier = Tier.Review, Where = "C:\\NVIDIA, C:\\AMD",
+                    Info = "NVIDIA's and AMD's driver installers unpack themselves here and leave the copy behind (often several GB). Your installed drivers are not touched; a driver update unpacks a new copy.",
+                    Measure = () => Sum(DriverExtracts()), Clean = log => { foreach (var d in DriverExtracts()) Fs.Delete(d); } },
+                new CleanItem { PerAccount = true, Name = "Adobe media cache (Premiere Pro, After Effects)", Tier = Tier.Review, Where = @"AppData\Roaming\Adobe\Common\Media Cache Files",
+                    Procs = new[] { "Adobe Premiere Pro", "AfterFX", "Adobe Media Encoder", "Adobe Audition", "Adobe Premiere Rush" },
+                    Info = "Sound and picture files Adobe's video apps make to play your media faster. Your projects and media are not touched; the apps make them again when a project is opened (that first opening is slower). The apps must be closed.",
+                    Measure = () => MeasureAll(AdobeMediaCaches()), Clean = log => ClearAll(AdobeMediaCaches()) },
+                new CleanItem { PerAccount = true, Name = "iPhone and iPad update files", Tier = Tier.Review, Where = @"iTunes \ Apple Devices: Software Updates (.ipsw)",
+                    Procs = new[] { "iTunes", "AppleDevices" },
+                    Info = "System updates iTunes or Apple Devices downloaded for an iPhone or iPad (5-8 GB each). Your backups and music are not touched; an update is downloaded again when needed.",
+                    Measure = () => Sum(AppleDeviceUpdates()), Clean = log => { foreach (var f in AppleDeviceUpdates()) Fs.Delete(f); } },
+                new CleanItem { PerAccount = true, Name = "Java cache", Tier = Tier.Safe, DefaultOn = true, Where = @"AppData\LocalLow\Sun\Java\Deployment\cache",
+                    Procs = new[] { "javaw", "jp2launcher", "javaws" },
+                    Info = "Copies of Java programs and applets downloaded from websites. Java downloads them again when needed.",
+                    Measure = () => MeasureAll(JavaCache()), Clean = log => ClearAll(JavaCache()) },
                 new CleanItem { PerAccount = true, Name = "Other apps' web caches (Slack, Notion, Signal...)", Tier = Tier.Safe, Where = "App data of apps built on Chromium (found by their folders)",
                     Info = "The same web cache folders (Cache, Code Cache, GPUCache) in every other app built like Discord or Teams. Messages, notes and settings are kept. Close those apps first: what an open app is using is skipped.",
                     Measure = () => Sum(ElectronCaches()), Clean = log => ClearAll(ElectronCaches()) },

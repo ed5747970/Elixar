@@ -299,9 +299,9 @@ namespace CDriveCleaner
                     if ((File.Exists(from) || Directory.Exists(from)) && SafeTarget(it[1])) { MoveTree(from, it[1], log); ok++; }
                 }
             }
-            else if (b.Kind == "cookies")
+            else if (b.Kind == "cookies" || b.Kind == "browser-db")
             {
-                // the cookie file was edited in place of the original: the edited one goes, the original comes back
+                // the cookie file (or packed browser database) was edited in place of the original: the edited one goes, the original comes back
                 foreach (var it in b.Items)
                 {
                     string from = Path.Combine(b.Dir, it[0]);

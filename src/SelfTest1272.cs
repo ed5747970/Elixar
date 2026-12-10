@@ -157,7 +157,9 @@ namespace CDriveCleaner
 
             Run(check, "Business agent: the new items are each account's own; the PC's shared launcher cache (GOG, in ProgramData) is counted once", () =>
             {
-                var items = MoreCaches.Items();
+                // the unpacked driver installers sit on C: once for the whole PC (not in an account's folders)
+                var items = MoreCaches.Items().Where(i => !i.Name.StartsWith("Unpacked driver installers")).ToList();
+                if (MoreCaches.Items().First(i => i.Name.StartsWith("Unpacked driver installers")).PerAccount) return "the driver installers would be counted in every account";
                 if (!items.All(i => i.PerAccount)) return "not marked as each account's: " + string.Join(", ", items.Where(i => !i.PerAccount).Select(i => i.Name));
                 var cats = Caches.Items().Where(i => i.Name.StartsWith("Microsoft Teams") || i.Name.StartsWith("Developer caches") || i.Name.StartsWith("WhatsApp")).ToList();
                 if (cats.Count != 3 || !cats.All(i => i.PerAccount)) return "older items without a path in Where";
@@ -519,6 +521,92 @@ namespace CDriveCleaner
                     return null;
                 }
                 finally { Games.SteamOverride = null; }
+            });
+
+            Run(check, "Browser databases, packed tighter: a database full of deleted rows' space gets smaller, keeps every row and checks whole; the original goes to Undo and comes back; a tight one is left alone; passwords and cookies are never on the list", () =>
+            {
+                string dir = Path.Combine(R, "browser-db"); if (Directory.Exists(dir)) Directory.Delete(dir, true);
+                string prof = Path.Combine(dir, "Chrome", "Default"); Directory.CreateDirectory(prof);
+                string hist = Path.Combine(prof, "History");
+                using (var db = new SqliteDb(hist, true))
+                {
+                    db.Exec("CREATE TABLE urls (id INTEGER PRIMARY KEY, url TEXT, data BLOB)");
+                    db.Exec("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3000) INSERT INTO urls SELECT i, 'https://example.com/' || i, randomblob(1000) FROM n");
+                    db.Exec("DELETE FROM urls WHERE id % 10 <> 0");
+                }
+                string notDb = Path.Combine(prof, "Top Sites"); File.WriteAllText(notDb, "not a database");
+                if (CookieKeep.FreeBytes(notDb) != 0) return "a file that isn't a database has free space";
+                long free = CookieKeep.FreeBytes(hist), size0 = new FileInfo(hist).Length;
+                if (free < 2000000) return "free space read from the header: " + free;
+                if (CookieKeep.ChromiumDbs.Any(n => n.Contains("Login") || n.Contains("Cookies")) || CookieKeep.FirefoxDbs.Any(n => n.Contains("logins") || n.Contains("key4") || n.Contains("cookies"))) return "passwords or cookies are on the list";
+                string undo = Path.Combine(dir, "undo"); Directory.CreateDirectory(undo);
+                CookieKeep.WorkOverride = Path.Combine(dir, "work"); Quarantine.OverrideRoot = undo;
+                CookieKeep.ShrinkFilesOverride = ff => ff ? new List<string>() : new List<string> { hist, notDb };
+                try
+                {
+                    var log = new List<string>();
+                    long saved = CookieKeep.Shrink(CookieKeep.ShrinkFiles(false), null, log.Add);
+                    long size1 = new FileInfo(hist).Length;
+                    if (saved < 2000000 || size1 >= size0 - 2000000) return "packed: saved " + saved + ", " + size0 + " -> " + size1 + " | " + string.Join(" | ", log);
+                    using (var db = new SqliteDb(hist, false))
+                    {
+                        var n = db.Rows("SELECT count(*), 'x' FROM urls");
+                        if (n.Count != 1 || n[0].Key != 300) return "rows after packing: " + (n.Count > 0 ? n[0].Key.ToString() : "?");
+                        var ok = db.Rows("SELECT 0, quick_check FROM pragma_quick_check");
+                        if (ok.Count != 1 || ok[0].Value != "ok") return "not whole after packing";
+                    }
+                    if (File.ReadAllText(notDb) != "not a database") return "a file that isn't a database was changed";
+                    var batch = Quarantine.List().FirstOrDefault(b => b.Kind == "browser-db");
+                    if (batch == null || batch.Items.Count != 1) return "Undo: " + (batch == null ? "none" : batch.Items.Count.ToString());
+                    if (Directory.Exists(CookieKeep.WorkOverride) && Directory.GetDirectories(CookieKeep.WorkOverride).Length > 0) return "work copies left";
+                    // already tight: nothing changes, no new Undo entry
+                    if (CookieKeep.Shrink(new[] { hist }, null, null) != 0 || Quarantine.List().Count(b => b.Kind == "browser-db") != 1) return "a second pack changed something";
+                    Quarantine.Restore(batch, null);
+                    if (new FileInfo(hist).Length != size0) return "Undo didn't bring the original back";
+                    // the Cleaner items
+                    var items = Privacy.Items().Where(i => i.Name.StartsWith("Browser databases, packed tighter")).ToList();
+                    if (items.Count != 2 || items.Any(i => i.Privacy || i.Tier != Tier.Review || i.Procs.Length == 0)) return "Cleaner items";
+                    if (items[0].Measure() < 2000000) return "the item's size: " + items[0].Measure();
+                    return null;
+                }
+                finally { CookieKeep.WorkOverride = null; Quarantine.OverrideRoot = null; CookieKeep.ShrinkFilesOverride = null; }
+            });
+
+            Run(check, "Clipboard item also clears Windows' clipboard history (Win+V) with Windows' own call; pinned items stay", () =>
+            {
+                var it = Privacy.Items().First(i => i.Name == "Clipboard");
+                if (!it.Info.Contains("Win+V") || !it.Info.Contains("pinned")) return "the item doesn't say so";
+                if (!Win.IsWindows || Environment.OSVersion.Version.Build < 17763) return null;
+                string r = Sys.RunPowerShell(Privacy.ClipboardHistoryScript, 60000) ?? "";
+                if (r.Contains("ParserError") || r.Contains("Unexpected token") || r.Contains("Missing ")) return "the script doesn't run: " + r;
+                return null;
+            });
+
+            Run(check, "More space hogs: unpacked NVIDIA/AMD driver installers on C: (only folders that really hold an installer), Adobe media cache, iPhone/iPad update files, Java cache", () =>
+            {
+                string fakeC = Path.Combine(R, "fake-c"); if (Directory.Exists(fakeC)) Directory.Delete(fakeC, true);
+                string nv = Path.Combine(fakeC, "NVIDIA", "DisplayDriver", "561.09", "Win11_x64", "International");
+                Directory.CreateDirectory(nv); File.WriteAllBytes(Path.Combine(nv, "setup.exe"), new byte[300000]);
+                string amd = Path.Combine(fakeC, "AMD"); Directory.CreateDirectory(amd); File.WriteAllText(Path.Combine(amd, "notes.txt"), "mine");
+                MoreCaches.SystemDriveOverride = () => fakeC;
+                try
+                {
+                    var l = MoreCaches.DriverExtracts();
+                    if (l.Count != 1 || !l[0].EndsWith("NVIDIA")) return "found: " + string.Join(", ", l);
+                    var it = MoreCaches.Items().First(i => i.Name.StartsWith("Unpacked driver installers"));
+                    if (it.Tier != Tier.Review || it.DefaultOn || it.PerAccount) return "driver item settings";
+                    if (it.Measure() < 300000) return "measured " + it.Measure();
+                    it.Clean(null);
+                    if (Directory.Exists(Path.Combine(fakeC, "NVIDIA"))) return "the unpacked installer is still there";
+                    if (!File.Exists(Path.Combine(amd, "notes.txt"))) return "a folder without an installer in it was cleaned";
+                    var names = MoreCaches.Items().Select(i => i.Name).ToList();
+                    foreach (var n in new[] { "Adobe media cache (Premiere Pro, After Effects)", "iPhone and iPad update files", "Java cache" })
+                        if (!names.Contains(n)) return "missing item: " + n;
+                    if (MoreCaches.Items().First(i => i.Name == "iPhone and iPad update files").Tier != Tier.Review) return "iPhone updates must be Review";
+                    MoreCaches.AdobeMediaCaches(); MoreCaches.AppleDeviceUpdates(); MoreCaches.JavaCache();
+                    return null;
+                }
+                finally { MoreCaches.SystemDriveOverride = null; }
             });
 
             Run(check, "Undo, putting back: no folder is made through a link in the way, not even an empty one", () =>

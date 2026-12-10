@@ -118,6 +118,21 @@ namespace CDriveCleaner
             }
         }
 
+        // Windows' clipboard history (Win+V, Windows 10 1809 and later): Windows' own call clears it; pinned items stay
+        public const string ClipboardHistoryScript =
+            "[void][Windows.ApplicationModel.DataTransfer.Clipboard,Windows.ApplicationModel.DataTransfer,ContentType=WindowsRuntime]; " +
+            "if ([Windows.ApplicationModel.DataTransfer.Clipboard]::IsHistoryEnabled()) { [void][Windows.ApplicationModel.DataTransfer.Clipboard]::ClearHistory(); 'cleared' } else { 'off' }";
+        static void ClearClipboardHistory(Action<string> log)
+        {
+            if (!Win.IsWindows || Environment.OSVersion.Version.Build < 17763) return;
+            try
+            {
+                string r = (Sys.RunPowerShell(ClipboardHistoryScript, 20000) ?? "").Trim();
+                if (log != null) log(r.EndsWith("cleared") ? "  Clipboard history (Win+V) cleared; pinned items kept" : r.EndsWith("off") ? "  Clipboard history (Win+V) is off" : "  Clipboard history: " + r);
+            }
+            catch (Exception e) { if (log != null) log("  Clipboard history: " + e.Message); }
+        }
+
         public static List<CleanItem> Items()
         {
             string R = UserDirs.Roaming;
@@ -148,6 +163,12 @@ namespace CDriveCleaner
                     Info = keep.Count > 0 ? KeepInfo(keep) + " Your Firefox history and bookmarks are not touched."
                                           : "Remove trackers and site data. You will be signed out of websites. Your Firefox history and bookmarks are not touched.",
                     Measure = () => Sum(FirefoxCookies(ff)), Clean = log => { var k = CookieKeep.Load(); if (k.Count > 0) CookieKeep.Clean(CookieKeep.Dbs().Where(d => d.Browser == "Firefox"), k, log); else DeleteAll(FirefoxCookies(ff)); } },
+                new CleanItem { Name = "Browser databases, packed tighter (Chrome, Edge, Brave)", Tier = Tier.Review, Where = "Browser profiles", Procs = chromium,
+                    Info = "History, icons and autofill keep the space of what was deleted from them. Packed tighter, like the browser does now and then, they take less space and open faster. Nothing in them is removed; passwords and cookies aren't opened. Close the browser first. The old files go to Undo.",
+                    Measure = () => CookieKeep.ShrinkFiles(false).Sum(f => CookieKeep.FreeBytes(f)), Clean = log => CookieKeep.Shrink(CookieKeep.ShrinkFiles(false), chromium, log) },
+                new CleanItem { Name = "Browser databases, packed tighter (Firefox)", Tier = Tier.Review, Where = ff, Procs = new[] { "firefox" },
+                    Info = "Firefox's history, icons and form data keep the space of what was deleted from them. Packed tighter, they take less space and open faster. Nothing in them is removed; passwords and cookies aren't opened. Close Firefox first. The old files go to Undo.",
+                    Measure = () => CookieKeep.ShrinkFiles(true).Sum(f => CookieKeep.FreeBytes(f)), Clean = log => CookieKeep.Shrink(CookieKeep.ShrinkFiles(true), new[] { "firefox" }, log) },
                 new CleanItem { Name = "Recent files and jump lists", Tier = Tier.Review, Privacy = true, Where = recent,
                     Info = "The lists of files you opened lately (Explorer Quick access, taskbar right-click lists). Also clears items you pinned in those lists. The files themselves are not touched.",
                     Measure = () => Sum(recentFiles()), Clean = log => DeleteAll(recentFiles()) },
@@ -155,8 +176,8 @@ namespace CDriveCleaner
                     Info = "What you typed in Win+R and Explorer's address and search bars, and the recent folders in Open/Save windows.",
                     Measure = TraceSize, Clean = ClearTraces },
                 new CleanItem { Name = "Clipboard", Tier = Tier.Review, Privacy = true, Where = "Clipboard",
-                    Info = "Empties what you last copied (a password or a message you copied stays there until you copy something else).",
-                    Measure = () => -1, Clean = log => IPhone.Sta(() => { try { System.Windows.Forms.Clipboard.Clear(); } catch { } return 0; }) },
+                    Info = "Empties what you last copied (a password or a message you copied stays there until you copy something else), and Windows' clipboard history (Win+V). Items you pinned there stay.",
+                    Measure = () => -1, Clean = log => { IPhone.Sta(() => { try { System.Windows.Forms.Clipboard.Clear(); } catch { } return 0; }); ClearClipboardHistory(log); } },
                 new CleanItem { Name = "DNS cache", Tier = Tier.Review, Privacy = true, Where = "Windows network cache",
                     Info = "The list of websites this PC looked up recently. Windows fills it again as you browse.",
                     Measure = () => -1, Clean = log => { try { var p = Process.Start(new ProcessStartInfo(Win.SystemExe("ipconfig.exe"), "/flushdns") { UseShellExecute = false, CreateNoWindow = true }); p.WaitForExit(30000); ChangeLog.Command("ipconfig.exe", "/flushdns", "", 0); } catch { } } },
