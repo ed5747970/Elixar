@@ -536,6 +536,12 @@ namespace CDriveCleaner
                 }
                 string notDb = Path.Combine(prof, "Top Sites"); File.WriteAllText(notDb, "not a database");
                 if (CookieKeep.FreeBytes(notDb) != 0) return "a file that isn't a database has free space";
+                string liar = Path.Combine(prof, "Favicons");
+                var hdr = new byte[4096]; System.Text.Encoding.ASCII.GetBytes("SQLite format 3\0").CopyTo(hdr, 0);
+                hdr[16] = 0; hdr[17] = 1; hdr[36] = hdr[37] = hdr[38] = hdr[39] = 0xFF;   // page 65536, 4 billion free pages
+                File.WriteAllBytes(liar, hdr);
+                if (CookieKeep.FreeBytes(liar) > 4096) return "a crafted header claims " + CookieKeep.FreeBytes(liar) + " bytes";
+                File.Delete(liar);
                 long free = CookieKeep.FreeBytes(hist), size0 = new FileInfo(hist).Length;
                 if (free < 2000000) return "free space read from the header: " + free;
                 if (CookieKeep.ChromiumDbs.Any(n => n.Contains("Login") || n.Contains("Cookies")) || CookieKeep.FirefoxDbs.Any(n => n.Contains("logins") || n.Contains("key4") || n.Contains("cookies"))) return "passwords or cookies are on the list";
@@ -561,8 +567,10 @@ namespace CDriveCleaner
                     if (Directory.Exists(CookieKeep.WorkOverride) && Directory.GetDirectories(CookieKeep.WorkOverride).Length > 0) return "work copies left";
                     // already tight: nothing changes, no new Undo entry
                     if (CookieKeep.Shrink(new[] { hist }, null, null) != 0 || Quarantine.List().Count(b => b.Kind == "browser-db") != 1) return "a second pack changed something";
+                    File.WriteAllText(hist + "-journal", "a journal of the packed file");   // left by the browser after packing
                     Quarantine.Restore(batch, null);
                     if (new FileInfo(hist).Length != size0) return "Undo didn't bring the original back";
+                    if (File.Exists(hist + "-journal")) return "Undo left the packed file's journal next to the original";
                     // the Cleaner items
                     var items = Privacy.Items().Where(i => i.Name.StartsWith("Browser databases, packed tighter")).ToList();
                     if (items.Count != 2 || items.Any(i => i.Privacy || i.Tier != Tier.Review || i.Procs.Length == 0)) return "Cleaner items";
@@ -570,6 +578,82 @@ namespace CDriveCleaner
                     return null;
                 }
                 finally { CookieKeep.WorkOverride = null; Quarantine.OverrideRoot = null; CookieKeep.ShrinkFilesOverride = null; }
+            });
+
+            Run(check, "Browser databases and cookie files, safety: a file with a special (virtual) table is refused, too little free space leaves it alone, a journal in use makes the whole swap go back (the original untouched, nothing in Undo), a planted C:\\AMD with thousands of folders can't stall the scan", () =>
+            {
+                string dir = Path.Combine(R, "browser-db-2"); if (Directory.Exists(dir)) Directory.Delete(dir, true);
+                string prof = Path.Combine(dir, "Default"); Directory.CreateDirectory(prof);
+                Func<string, string> bloated = name =>
+                {
+                    string f = Path.Combine(prof, name);
+                    using (var db = new SqliteDb(f, true))
+                    {
+                        db.Exec("CREATE TABLE urls (id INTEGER PRIMARY KEY, data BLOB)");
+                        db.Exec("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3000) INSERT INTO urls SELECT i, randomblob(1000) FROM n");
+                        db.Exec("DELETE FROM urls WHERE id % 10 <> 0");
+                    }
+                    return f;
+                };
+                string undo = Path.Combine(dir, "undo"); Directory.CreateDirectory(undo);
+                CookieKeep.WorkOverride = Path.Combine(dir, "work"); Quarantine.OverrideRoot = undo;
+                try
+                {
+                    // a virtual table (a special module): refused, left as it was
+                    string vt = bloated("Shortcuts");
+                    bool made = false;
+                    foreach (var mod in new[] { "fts5(x)", "fts4(x)", "rtree(id, a, b)" })
+                        try { using (var db = new SqliteDb(vt, false)) db.Exec("CREATE VIRTUAL TABLE v USING " + mod); made = true; break; } catch { }
+                    if (made)
+                    {
+                        long len = new FileInfo(vt).Length; var log = new List<string>();
+                        if (CookieKeep.Shrink(new[] { vt }, null, log.Add) != 0 || new FileInfo(vt).Length != len) return "a file with a virtual table was packed";
+                        if (!string.Join(" ", log).Contains("special table")) return "virtual table: " + string.Join(" | ", log);
+                    }
+                    // too little free space: left alone
+                    string h = bloated("History"); long h0 = new FileInfo(h).Length;
+                    using (var db = CookieKeep.OpenUntrusted(h))
+                    {
+                        if (db.Rows("PRAGMA trusted_schema", 0)[0].Key != 0) return "the schema is trusted";
+                        if (db.Rows("PRAGMA temp_store", 0)[0].Key != 2) return "SQLite's scratch files would go to your Temp folder";
+                    }
+                    CookieKeep.FreeOverride = () => 100L << 20;
+                    var log2 = new List<string>();
+                    if (CookieKeep.Shrink(new[] { h }, null, log2.Add) != 0 || new FileInfo(h).Length != h0 || !string.Join(" ", log2).Contains("free space")) return "low free space: " + string.Join(" | ", log2);
+                    CookieKeep.FreeOverride = null;
+                    if (Quarantine.List().Any(b => b.Kind == "browser-db")) return "Undo entries without a change";
+                    // a write-ahead log in use (Windows locks it): nothing is swapped, the original and its log stay, no Undo entry
+                    if (Win.IsWindows)
+                    {
+                        File.WriteAllBytes(h + "-wal", new byte[0]);
+                        using (var hold = new FileStream(h + "-wal", FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                        {
+                            var log3 = new List<string>();
+                            CookieKeep.Shrink(new[] { h }, null, log3.Add);
+                            if (new FileInfo(h).Length != h0) return "swapped while its log was in use: " + string.Join(" | ", log3);
+                        }
+                        if (!File.Exists(h + "-wal")) return "the log in use was lost";
+                        var bb = Quarantine.List().FirstOrDefault(b => b.Kind == "browser-db");
+                        if (bb != null && bb.Items.Count > 0) return "Undo kept " + bb.Items.Count + " items of a swap that went back";
+                        File.Delete(h + "-wal");
+                        using (var db = new SqliteDb(h, false)) { var ok = db.Rows("SELECT 0, quick_check FROM pragma_quick_check"); if (ok.Count != 1 || ok[0].Value != "ok") return "the original isn't whole after the swap went back"; }
+                    }
+                }
+                finally { CookieKeep.WorkOverride = null; Quarantine.OverrideRoot = null; CookieKeep.FreeOverride = null; }
+                // a planted C:\AMD: thousands of empty folders, the installer far away - not found, quickly
+                string fakeC = Path.Combine(R, "fake-c-2"); if (Directory.Exists(fakeC)) Directory.Delete(fakeC, true);
+                string amd = Path.Combine(fakeC, "AMD");
+                for (int i = 0; i < 2100; i++) Directory.CreateDirectory(Path.Combine(amd, "d" + i.ToString("D4")));
+                MoreCaches.SystemDriveOverride = () => fakeC;
+                try
+                {
+                    var w = System.Diagnostics.Stopwatch.StartNew();
+                    if (MoreCaches.DriverExtracts().Count != 0) return "empty folders counted as an installer";
+                    if (MoreCaches.LastLooked > 2001) return "looked at " + MoreCaches.LastLooked + " folders";
+                    if (w.ElapsedMilliseconds > 5000) return "took " + w.ElapsedMilliseconds + " ms";
+                }
+                finally { MoreCaches.SystemDriveOverride = null; Directory.Delete(fakeC, true); }
+                return null;
             });
 
             Run(check, "Clipboard item also clears Windows' clipboard history (Win+V) with Windows' own call; pinned items stay", () =>
@@ -594,7 +678,7 @@ namespace CDriveCleaner
                     var l = MoreCaches.DriverExtracts();
                     if (l.Count != 1 || !l[0].EndsWith("NVIDIA")) return "found: " + string.Join(", ", l);
                     var it = MoreCaches.Items().First(i => i.Name.StartsWith("Unpacked driver installers"));
-                    if (it.Tier != Tier.Review || it.DefaultOn || it.PerAccount) return "driver item settings";
+                    if (it.Tier != Tier.Review || it.DefaultOn || it.PerAccount || !it.Procs.Contains("setup")) return "driver item settings";
                     if (it.Measure() < 300000) return "measured " + it.Measure();
                     it.Clean(null);
                     if (Directory.Exists(Path.Combine(fakeC, "NVIDIA"))) return "the unpacked installer is still there";

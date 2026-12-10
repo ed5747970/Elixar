@@ -227,6 +227,7 @@ namespace CDriveCleaner
         // NVIDIA's and AMD's driver installers unpack the whole installer on C: (often several GB) and leave it there.
         // Only a folder that really looks like an unpacked installer counts (a setup program or driver files inside).
         public static Func<string> SystemDriveOverride;   // self-test
+        public static int LastLooked;                      // self-test: folders looked at in the last one
         static string SystemDrive { get { return SystemDriveOverride != null ? SystemDriveOverride() : Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.Windows)); } }
         public static List<string> DriverExtracts()
         {
@@ -238,14 +239,19 @@ namespace CDriveCleaner
                 {
                     string d = Path.Combine(root, n);
                     if (!Directory.Exists(d) || (new DirectoryInfo(d).Attributes & FileAttributes.ReparsePoint) != 0) continue;
-                    if (LooksUnpackedInstaller(d, 0)) l.Add(d);
+                    int seen = 0;
+                    bool yes = LooksUnpackedInstaller(d, 0, ref seen);
+                    LastLooked = seen;
+                    if (yes) l.Add(d);
                 }
             }
             catch { }
             return l;
         }
-        static bool LooksUnpackedInstaller(string d, int depth)
+        // looks at most 2000 folders (anyone can make C:\\AMD: one with a million empty folders must not stall the scan)
+        static bool LooksUnpackedInstaller(string d, int depth, ref int seen)
         {
+            if (++seen > 2000) return false;
             try
             {
                 foreach (var f in Directory.GetFiles(d))
@@ -255,7 +261,10 @@ namespace CDriveCleaner
                 }
                 if (depth >= 4) return false;
                 foreach (var s in Directory.GetDirectories(d))
-                    if ((new DirectoryInfo(s).Attributes & FileAttributes.ReparsePoint) == 0 && LooksUnpackedInstaller(s, depth + 1)) return true;
+                {
+                    if (seen >= 2000) return false;
+                    if ((new DirectoryInfo(s).Attributes & FileAttributes.ReparsePoint) == 0 && LooksUnpackedInstaller(s, depth + 1, ref seen)) return true;
+                }
             }
             catch { }
             return false;
@@ -275,9 +284,9 @@ namespace CDriveCleaner
             try
             {
                 string pk = Path.Combine(UserDirs.Local, "Packages");
-                if (Directory.Exists(pk))
+                if (RealDir(pk))
                     foreach (var d in Directory.GetDirectories(pk, "AppleInc.AppleDevices_*"))
-                        roots.Add(Path.Combine(d, "LocalCache", "Roaming", "Apple Computer", "iTunes"));
+                        if (RealDir(d)) roots.Add(Path.Combine(d, "LocalCache", "Roaming", "Apple Computer", "iTunes"));
             }
             catch { }
             var l = new List<string>();
@@ -299,7 +308,8 @@ namespace CDriveCleaner
 
         static bool RealDir(string d)
         {
-            try { return Directory.Exists(d) && (new DirectoryInfo(d).Attributes & FileAttributes.ReparsePoint) == 0; } catch { return false; }
+            // the folder, and every folder on the way to it, is real (not a link to somewhere else)
+            try { return Directory.Exists(d) && (new DirectoryInfo(d).Attributes & FileAttributes.ReparsePoint) == 0 && SafeDelete.RealPathMatches(d); } catch { return false; }
         }
 
         public static List<CleanItem> Items()
@@ -307,6 +317,7 @@ namespace CDriveCleaner
             return new List<CleanItem>
             {
                 new CleanItem { Name = "Unpacked driver installers (C:\\NVIDIA, C:\\AMD)", Tier = Tier.Review, Where = "C:\\NVIDIA, C:\\AMD",
+                    Procs = new[] { "setup", "AMDInstallManager", "AMDSoftwareInstaller", "NVIDIA app installer" },   // an installer still running from there
                     Info = "NVIDIA's and AMD's driver installers unpack themselves here and leave the copy behind (often several GB). Your installed drivers are not touched; a driver update unpacks a new copy.",
                     Measure = () => Sum(DriverExtracts()), Clean = log => { foreach (var d in DriverExtracts()) Fs.Delete(d); } },
                 new CleanItem { PerAccount = true, Name = "Adobe media cache (Premiere Pro, After Effects)", Tier = Tier.Review, Where = @"AppData\Roaming\Adobe\Common\Media Cache Files",

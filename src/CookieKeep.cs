@@ -224,10 +224,9 @@ namespace CDriveCleaner
         // the cookie table must be a plain table, and the schema is not trusted to call functions.
         static SqliteDb Open(string copy, CookieDb d)
         {
-            var db = new SqliteDb(copy, false);
+            var db = OpenUntrusted(copy);
             try
             {
-                try { db.Exec("PRAGMA trusted_schema = OFF"); } catch { }
                 var odd = db.Rows("SELECT rowid, type || ' ' || name FROM sqlite_master WHERE type IN ('trigger', 'view')");
                 if (odd.Count > 0) throw new IOException("the cookie file has code in it (" + odd[0].Value + "), so Elixar won't edit it");
                 var t = db.Rows("SELECT rowid, type FROM sqlite_master WHERE name = '" + d.Table + "'");
@@ -235,6 +234,67 @@ namespace CDriveCleaner
                 return db;
             }
             catch { db.Dispose(); throw; }
+        }
+
+        // A file from your folders, opened with administrator rights: its schema must not be able to call functions (needs a
+        // SQLite new enough to switch that off and say so - an older Windows' one is refused), and "virtual" tables (special
+        // modules, where SQLite's worst bugs have been) are refused. Browsers' own files have none.
+        public static SqliteDb OpenUntrusted(string copy)
+        {
+            var db = new SqliteDb(copy, false);
+            try
+            {
+                try { db.Exec("PRAGMA trusted_schema = OFF"); } catch { }
+                // SQLite's own scratch files (VACUUM's) stay in memory: in your Temp folder any program you run could change
+                // them while Elixar reads them back
+                db.Exec("PRAGMA temp_store = MEMORY");
+                var t = db.Rows("PRAGMA trusted_schema", 0);
+                if (t.Count != 1 || t[0].Key != 0) throw new IOException("this Windows' own SQLite is too old to work on browser files safely (Windows Update brings a newer one)");
+                var v = db.Rows("SELECT rowid, name FROM sqlite_master WHERE type = 'table' AND (rootpage = 0 OR sql LIKE '%VIRTUAL%TABLE%')");
+                if (v.Count > 0) throw new IOException("it has a special table (" + v[0].Value + "), so Elixar won't open it");
+                return db;
+            }
+            catch { db.Dispose(); throw; }
+        }
+
+        // Working copies need room: the file twice (the copy and SQLite's packing) and 512 MB to spare, so a full C: never
+        // gets fuller while Elixar works.
+        public static Func<long> FreeOverride;   // self-test
+        static void RoomFor(string f)
+        {
+            long size = SafeLen(f) + (File.Exists(f + "-wal") ? SafeLen(f + "-wal") : 0);
+            long free;
+            try { free = FreeOverride != null ? FreeOverride() : new DriveInfo(Path.GetPathRoot(Path.GetFullPath(Work))).AvailableFreeSpace; } catch { free = 0; }
+            if (free < size * 2 + (512L << 20)) throw new IOException("not enough free space to work on it safely");
+        }
+
+        // The original (and its journal or write-ahead log) to Undo, then the new file in its place - all or nothing. A journal
+        // left behind (in use) would be replayed by the browser into the new file and break it, so then everything moved is
+        // put back and the file stays as it was.
+        static bool Swap(UndoBatch batch, string f, string copy, Action<string> log)
+        {
+            int first = batch.Items.Count;
+            var parts = new[] { f }.Concat(Sidecars.Select(sc => f + sc)).Where(File.Exists).ToList();
+            bool ok = true;
+            foreach (var p in parts)
+            {
+                Quarantine.MoveIn(batch, p, log);
+                if (File.Exists(p)) { ok = false; break; }
+            }
+            if (ok)
+            {
+                try { CopyFile(copy, f); return true; }
+                catch (Exception e) { if (log != null) log("  " + Path.GetFileName(f) + ": " + e.Message); }
+            }
+            // put back what was moved
+            for (int i = batch.Items.Count - 1; i >= first; i--)
+            {
+                var it = batch.Items[i];
+                string stored = Path.Combine(batch.Dir, it[0]);
+                try { if (File.Exists(stored) && !File.Exists(it[1])) Quarantine.MoveTree(stored, it[1], log); } catch { }
+                batch.Items.RemoveAt(i);
+            }
+            return false;
         }
 
         // every site with cookies, in every browser (closed or not: read from a copy)
@@ -276,6 +336,7 @@ namespace CDriveCleaner
                     string copy = null;
                     try
                     {
+                        RoomFor(d.File);
                         copy = CopyIn(d);
                         var rows = Read(copy, d);
                         var drop = rows.Where(r => !Kept(r.Value.Split('\t')[0], keep)).Select(r => r.Key).ToList();
@@ -287,10 +348,8 @@ namespace CDriveCleaner
                             db.Exec("VACUUM");   // the removed cookies' bytes leave the file
                         }
                         foreach (var s in Sidecars) if (File.Exists(copy + s)) { if (Win.IsWindows) SafeDelete.Delete(copy + s); else File.Delete(copy + s); }
-                        // the original (and its journal) to Undo, then the edited copy in its place
-                        Quarantine.MoveIn(batch, d.File, log);
-                        foreach (var s in Sidecars) if (File.Exists(d.File + s)) Quarantine.MoveIn(batch, d.File + s, log);
-                        CopyFile(copy, d.File);
+                        // the original (and its journal) to Undo, then the edited copy in its place - all or nothing
+                        if (!Swap(batch, d.File, copy, log)) { if (log != null) log("  " + d.Browser + ": not changed (the browser's files are in use)"); continue; }
                         removed += drop.Count;
                         if (log != null) log("  " + d.Browser + ": removed " + drop.Count + " cookies, kept " + (rows.Count - drop.Count));
                     }
@@ -335,6 +394,7 @@ namespace CDriveCleaner
         {
             try
             {
+                if ((File.GetAttributes(f) & FileAttributes.ReparsePoint) != 0) return 0;   // a link, not the browser's file
                 var h = new byte[100];
                 using (var fs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                     if (fs.Read(h, 0, 100) != 100) return 0;
@@ -342,7 +402,7 @@ namespace CDriveCleaner
                 long page = (h[16] << 8) | h[17]; if (page == 1) page = 65536;
                 long free = ((long)h[36] << 24) | ((long)h[37] << 16) | ((long)h[38] << 8) | h[39];
                 long wal = File.Exists(f + "-wal") ? SafeLen(f + "-wal") : 0;
-                return free * page + wal;
+                return Math.Min(free * page, SafeLen(f)) + wal;   // the header can't claim more than the file holds
             }
             catch { return 0; }
         }
@@ -361,11 +421,11 @@ namespace CDriveCleaner
                     try
                     {
                         long before = SafeLen(f) + (File.Exists(f + "-wal") ? SafeLen(f + "-wal") : 0);
+                        if (SafeLen(f) > (1L << 30)) { if (log != null) log("  " + name + ": over 1 GB, left as it was"); continue; }   // packed in memory
+                        RoomFor(f);
                         copy = CopyIn(new CookieDb { File = f });
-                        using (var db = new SqliteDb(copy, false))
+                        using (var db = OpenUntrusted(copy))
                         {
-                            // the file is in your folders: its schema is not trusted to call functions while Elixar works on it
-                            try { db.Exec("PRAGMA trusted_schema = OFF"); } catch { }
                             try { db.Exec("PRAGMA wal_checkpoint(TRUNCATE)"); } catch { }
                             db.Exec("VACUUM");
                             var ok = db.Rows("SELECT 0, quick_check FROM pragma_quick_check");
@@ -375,9 +435,7 @@ namespace CDriveCleaner
                         long after = SafeLen(copy);
                         if (before - after < Math.Max(256 * 1024, before / 33)) { if (log != null) log("  " + name + ": already tight"); continue; }
                         if (procs != null && procs.Length > 0 && Sys.FindProcesses(procs).Count > 0) { if (log != null) log("  " + name + ": the browser was opened, left as it was"); continue; }
-                        Quarantine.MoveIn(batch, f, log);
-                        foreach (var sc in Sidecars) if (File.Exists(f + sc)) Quarantine.MoveIn(batch, f + sc, log);
-                        CopyFile(copy, f);
+                        if (!Swap(batch, f, copy, log)) { if (log != null) log("  " + name + ": not changed (the browser's files are in use)"); continue; }
                         saved += before - after;
                         if (log != null) log("  " + name + ": " + Fs.Fmt(before) + " -> " + Fs.Fmt(after));
                     }

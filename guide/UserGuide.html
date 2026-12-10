@@ -45,7 +45,7 @@
 </head>
 <body>
 <header><div class="wrap">
-  <div><h1>Elixar User Guide</h1><p>The cure for a cluttered PC &middot; made by Elisar &middot; version 1.2.77</p></div>
+  <div><h1>Elixar User Guide</h1><p>The cure for a cluttered PC &middot; made by Elisar &middot; version 1.2.78</p></div>
 </div></header>
 <main class="wrap">
 
@@ -604,6 +604,7 @@
 <h2 id="history">Version history</h2>
 <table>
   <tr><th>Date</th><th>Version</th><th>Changes</th></tr>
+  <tr><td>2026-12-10</td><td>1.2.78</td><td>Security and safety round for 1.2.77&rsquo;s new items. Packing a browser database and the cookie keep-list now swap files all-or-nothing: if the browser still holds its journal, everything goes back as it was (before, the new file could have been broken by the old journal). Both need room for two copies plus 512 MB, refuse files with special (virtual) tables, keep SQLite&rsquo;s scratch work in memory, and need a Windows SQLite new enough to stop a file&rsquo;s own code; Undo also removes a newer journal when it puts an original back. Unpacked driver installers ask to close a running installer first, and the check looks at no more than 2,000 folders. New per-account items never measure or clean through a link anywhere on the way, and the Business agent counts browser databases in every account.</td></tr>
   <tr><td>2026-12-10</td><td>1.2.77</td><td>New in the Cleaner: <b>Browser databases, packed tighter</b> (Chrome, Edge, Brave and Firefox) &ndash; history, icons and autofill packed like the browser does now and then, so they take less space and open faster; nothing in them is removed, passwords and cookies are never opened, and the old files go to Undo. <b>Unpacked driver installers</b> (C:\NVIDIA, C:\AMD), <b>Adobe media cache</b>, <b>iPhone and iPad update files</b> and the <b>Java cache</b>. The Clipboard item also clears Windows&rsquo; clipboard history (Win+V); pinned items stay.</td></tr>
   <tr><td>2026-12-09</td><td>1.2.76</td><td>Another full security round. Crafted, huge texts written by other programs (an app&rsquo;s name or uninstall command, a phone&rsquo;s app list, a company PC&rsquo;s error report) can no longer freeze Elixar or the Cure Server for minutes; an uninstall command too long to check always counts as risky. The Cure Server can no longer be stalled by many network senders that send a request a byte at a time: it answers &ldquo;busy&rdquo; at once and Windows&rsquo; waits are short. A Steam game file naming a folder outside its library is ignored, and huge planted Steam files are skipped.</td></tr>
   <tr><td>2026-12-09</td><td>1.2.75</td><td>Checked against the December 2026 Windows Installer and .NET Framework fixes and this year&rsquo;s link-following holes in other cleaners. A file with a second name (a hard link) is never given new attributes as administrator (that would change the other file too). The Business installer test copies now hide the enrollment token in installer logs, like the released installer always did.</td></tr>

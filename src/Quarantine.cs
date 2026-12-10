@@ -309,6 +309,15 @@ namespace CDriveCleaner
                     if (!SafeTarget(it[1])) { if (log != null) log("  Not restored (unsafe place): " + it[1]); continue; }
                     try { if (File.Exists(it[1])) { if (Win.IsWindows) SafeDelete.Delete(it[1]); else File.Delete(it[1]); } } catch { }
                     if (File.Exists(it[1])) { if (log != null) log("  Not restored (the browser has it open?): " + it[1]); continue; }
+                    // the journal or write-ahead log of the file being replaced (not one of this batch's) would be replayed into the
+                    // original and break it: it goes too
+                    if (!new[] { "-journal", "-wal", "-shm" }.Any(x => it[1].EndsWith(x, StringComparison.OrdinalIgnoreCase)))
+                        foreach (var x in new[] { "-journal", "-wal", "-shm" })
+                        {
+                            string side = it[1] + x;
+                            if (!File.Exists(side) || b.Items.Any(o => string.Equals(o[1], side, StringComparison.OrdinalIgnoreCase))) continue;
+                            try { if (Win.IsWindows) SafeDelete.Delete(side); else File.Delete(side); } catch { }
+                        }
                     MoveTree(from, it[1], log); ok++;
                     if (log != null) log("  Restored " + it[1]);
                 }

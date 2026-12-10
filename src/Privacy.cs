@@ -163,10 +163,10 @@ namespace CDriveCleaner
                     Info = keep.Count > 0 ? KeepInfo(keep) + " Your Firefox history and bookmarks are not touched."
                                           : "Remove trackers and site data. You will be signed out of websites. Your Firefox history and bookmarks are not touched.",
                     Measure = () => Sum(FirefoxCookies(ff)), Clean = log => { var k = CookieKeep.Load(); if (k.Count > 0) CookieKeep.Clean(CookieKeep.Dbs().Where(d => d.Browser == "Firefox"), k, log); else DeleteAll(FirefoxCookies(ff)); } },
-                new CleanItem { Name = "Browser databases, packed tighter (Chrome, Edge, Brave)", Tier = Tier.Review, Where = "Browser profiles", Procs = chromium,
+                new CleanItem { PerAccount = true, Name = "Browser databases, packed tighter (Chrome, Edge, Brave)", Tier = Tier.Review, Where = "Browser profiles", Procs = chromium,
                     Info = "History, icons and autofill keep the space of what was deleted from them. Packed tighter, like the browser does now and then, they take less space and open faster. Nothing in them is removed; passwords and cookies aren't opened. Close the browser first. The old files go to Undo.",
                     Measure = () => CookieKeep.ShrinkFiles(false).Sum(f => CookieKeep.FreeBytes(f)), Clean = log => CookieKeep.Shrink(CookieKeep.ShrinkFiles(false), chromium, log) },
-                new CleanItem { Name = "Browser databases, packed tighter (Firefox)", Tier = Tier.Review, Where = ff, Procs = new[] { "firefox" },
+                new CleanItem { PerAccount = true, Name = "Browser databases, packed tighter (Firefox)", Tier = Tier.Review, Where = ff, Procs = new[] { "firefox" },
                     Info = "Firefox's history, icons and form data keep the space of what was deleted from them. Packed tighter, they take less space and open faster. Nothing in them is removed; passwords and cookies aren't opened. Close Firefox first. The old files go to Undo.",
                     Measure = () => CookieKeep.ShrinkFiles(true).Sum(f => CookieKeep.FreeBytes(f)), Clean = log => CookieKeep.Shrink(CookieKeep.ShrinkFiles(true), new[] { "firefox" }, log) },
                 new CleanItem { Name = "Recent files and jump lists", Tier = Tier.Review, Privacy = true, Where = recent,
