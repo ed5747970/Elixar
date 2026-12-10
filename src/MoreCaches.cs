@@ -317,7 +317,7 @@ namespace CDriveCleaner
                     Procs = new[] { "iTunes", "AppleDevices" },
                     Info = "System updates iTunes or Apple Devices downloaded for an iPhone or iPad (5-8 GB each). Your backups and music are not touched; an update is downloaded again when needed.",
                     Measure = () => Sum(AppleDeviceUpdates()), Clean = log => { foreach (var f in AppleDeviceUpdates()) Fs.Delete(f); } },
-                new CleanItem { PerAccount = true, Name = "Java cache", Tier = Tier.Safe, DefaultOn = true, Where = @"AppData\LocalLow\Sun\Java\Deployment\cache",
+                new CleanItem { PerAccount = true, Name = "Java cache", Tier = Tier.Safe, Where = @"AppData\LocalLow\Sun\Java\Deployment\cache",
                     Procs = new[] { "javaw", "jp2launcher", "javaws" },
                     Info = "Copies of Java programs and applets downloaded from websites. Java downloads them again when needed.",
                     Measure = () => MeasureAll(JavaCache()), Clean = log => ClearAll(JavaCache()) },
