@@ -202,7 +202,7 @@ namespace CDriveCleaner
         public static void FillDetails(AppEntry a, Dictionary<string, DateTime> prefetch)
         {
             if (!SafeToMeasure(a.Location) || !Directory.Exists(a.Location)) return;
-            try { a.MeasuredBytes = Fs.SizeOf(a.Location); } catch { }
+            try { a.MeasuredBytes = Fs.SizeOfParallel(a.Location, 8); } catch { }   // several folders at once (a big app on a slow disk)
             DateTime? last = null;
             int seen = 0;
             var stack = new Stack<string>();

@@ -176,6 +176,82 @@ public static class Fs
             catch { return -1; }
         }
 
+        // The same count as SizeOf, with several folders read at once (any folder, at any depth, goes to whichever worker is
+        // free). On a cold or slow disk every folder is a wait, and one giant folder (a few hundred thousand files) took minutes
+        // one by one. Windows only, with the fast listing; anything else (or a listing that looks wrong) is the plain SizeOf.
+        public static long SizeOfParallel(string path, int workers)
+        {
+            if (!Win.IsWindows || FastSizeOff || MinAgeDays > 0 || workers <= 1) return SizeOf(path);
+            string top;
+            try
+            {
+                if (File.Exists(path)) return new FileInfo(path).Length;
+                if (!Directory.Exists(path)) return 0;
+                if ((new DirectoryInfo(path).Attributes & FileAttributes.ReparsePoint) != 0) return 0;
+                top = Path.GetFullPath(path).TrimEnd('\\');
+            }
+            catch { return 0; }
+            var work = new System.Collections.Concurrent.ConcurrentStack<string>();
+            work.Push(top);
+            long total = 0; int pending = 1, bad = 0;
+            bool topRead = false;
+            ThreadStart run = () =>
+            {
+                var subs = new List<string>();
+                var spin = new SpinWait();
+                while (Volatile.Read(ref bad) == 0)
+                {
+                    string dir;
+                    if (!work.TryPop(out dir))
+                    {
+                        if (Volatile.Read(ref pending) == 0) return;
+                        spin.SpinOnce(); continue;
+                    }
+                    spin.Reset();
+                    subs.Clear();
+                    long bytes;
+                    int r = ListDir(dir, subs, out bytes);
+                    if (r < 0) Interlocked.Exchange(ref bad, 1);             // a name that can't be one: the plain way counts
+                    else if (r > 0)
+                    {
+                        if (dir == top) topRead = true;
+                        Interlocked.Add(ref total, bytes);
+                        foreach (var sd in subs) { Interlocked.Increment(ref pending); work.Push(sd); }
+                    }
+                    Interlocked.Decrement(ref pending);
+                }
+            };
+            var threads = new List<Thread>();
+            for (int i = 0; i < workers; i++) { var t = new Thread(run) { IsBackground = true, Name = "Elixar size" }; t.Start(); threads.Add(t); }
+            foreach (var t in threads) t.Join();
+            if (bad != 0 || !topRead) return SizeOf(path);   // the top one can't be read this way: the plain way decides
+            return total;
+        }
+
+        // one folder, the fast way: 1 = read (its files' bytes and its real subfolders), 0 = can't be read, -1 = a name that
+        // can't be one (the listing wasn't read right)
+        static int ListDir(string dir, List<string> subs, out long bytes)
+        {
+            bytes = 0;
+            string q = (!dir.StartsWith(@"\\?\") ? (dir.StartsWith(@"\\") ? @"\\?\UNC\" + dir.Substring(2) : @"\\?\" + dir) : dir) + "\\*";
+            FindData d;
+            IntPtr h = FindFirstFileExW(q, 1 /* basic: no short names */, out d, 0, IntPtr.Zero, 2 /* large fetch */);
+            if (h == new IntPtr(-1)) return 0;
+            try
+            {
+                do
+                {
+                    if (d.Name == "." || d.Name == "..") continue;
+                    if (string.IsNullOrEmpty(d.Name) || d.Name.IndexOf('\\') >= 0 || d.Name.IndexOf('/') >= 0) return -1;
+                    if ((d.Attributes & 0x10) != 0) { if ((d.Attributes & 0x400) == 0) subs.Add(dir + "\\" + d.Name); }   // never through a link
+                    else bytes += ((long)d.SizeHigh << 32) | d.SizeLow;
+                }
+                while (FindNextFileW(h, out d));
+            }
+            finally { FindClose(h); }
+            return 1;
+        }
+
         public static string[] Children(string dir, string pattern)
         {
             try
