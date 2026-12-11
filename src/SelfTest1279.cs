@@ -548,6 +548,12 @@ namespace CDriveCleaner
                     string lk = Path.Combine(R, "lock-new", "inner");
                     if (Directory.Exists(Path.Combine(R, "lock-new"))) Directory.Delete(Path.Combine(R, "lock-new"), true);
                     if (!Locked.Lock(lk) || !Locked.IsLocked(lk)) return "a new folder wasn't locked: " + Locked.LockProblem(lk);
+                    // an existing folder that isn't locked yet (made by an administrator): locked in place, under the hold
+                    string ex = Path.Combine(R, "lock-existing");
+                    if (Directory.Exists(ex)) Directory.Delete(ex, true);
+                    Directory.CreateDirectory(ex); File.WriteAllText(Path.Combine(ex, "f.txt"), "x");
+                    if (Locked.IsLocked(ex)) return "a plain new folder already counts as locked";
+                    if (!Locked.Lock(ex) || !Locked.IsLocked(ex) || !File.Exists(Path.Combine(ex, "f.txt"))) return "an existing folder wasn't locked in place: " + Locked.LockProblem(ex);
                 }
                 return null;
             });
