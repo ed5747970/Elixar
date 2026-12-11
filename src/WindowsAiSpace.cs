@@ -48,14 +48,14 @@ namespace CDriveCleaner
 
         public static bool Worth(long size) { return size >= TooBig; }
 
-        // build 26100/26200 (24H2/25H2) revision 8737 or later has the fix; later builds have it too
+        // builds 26100/26200/26300 (24H2/25H2/26H2 share one update) revision 8737 or later have the fix. Microsoft hasn't
+        // said whether 26H1 (build 28000, a separate line for new PCs) or other builds have it, so there it isn't assumed.
         public static bool FixInstalled()
         {
             int[] b = BuildOverride != null ? BuildOverride() : Build();
             if (b == null) return false;
-            if (b[0] > 26200) return true;
-            if (b[0] == 26100 || b[0] == 26200) return b[1] >= 8737;
-            return false;   // older Windows 11: the fix isn't known there
+            if (b[0] == 26100 || b[0] == 26200 || b[0] == 26300) return b[1] >= 8737;
+            return false;
         }
         static int[] Build()
         {
@@ -77,8 +77,8 @@ namespace CDriveCleaner
             if (size < 0) return he ? "לא ניתן היה למדוד את יומן ההרשאות של Windows." : "Windows' permissions log couldn't be measured.";
             if (!Worth(size)) return he ? "יומן ההרשאות של Windows (מצלמה, מיקרופון, מיקום): " + Fs.Fmt(size) + ". תקין." : "Windows' permissions log (camera, microphone, location): " + Fs.Fmt(size) + ". Normal.";
             if (!FixInstalled())
-                return he ? "יומן ההרשאות של Windows תופס " + Fs.Fmt(size) + " בגלל באג של Windows מ-2026 (בדרך כלל כמה MB). התקינו את עדכוני Windows: התיקון הגיע ביוני-יולי 2026. אל תמחקו אותו ביד."
-                          : "Windows' permissions log takes " + Fs.Fmt(size) + " because of a 2026 Windows bug (it's normally a few MB). Install Windows updates: the fix came in June-July 2026. Don't delete it by hand.";
+                return he ? "יומן ההרשאות של Windows תופס " + Fs.Fmt(size) + " בגלל באג של Windows מ-2026 (בדרך כלל כמה MB). התקינו את עדכוני Windows האחרונים: התיקון הגיע ביוני-יולי 2026. אל תמחקו אותו ביד."
+                          : "Windows' permissions log takes " + Fs.Fmt(size) + " because of a 2026 Windows bug (it's normally a few MB). Install Windows updates (the latest): the fix came in June-July 2026. Don't delete it by hand.";
             return he ? "יומן ההרשאות של Windows תופס " + Fs.Fmt(size) + ". התיקון של Windows כבר מותקן; Windows מקטין אותו בעצמו (עד כחודש). אל תמחקו אותו ביד."
                       : "Windows' permissions log takes " + Fs.Fmt(size) + ". Windows' fix is already installed; Windows shrinks it by itself (within about a month). Don't delete it by hand.";
         }

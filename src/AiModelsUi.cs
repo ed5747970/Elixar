@@ -90,12 +90,19 @@ namespace CDriveCleaner
             };
             btnRemove.Click += (o, e) => RemoveTicked();
             Shown += (o, e) => Reload();
+            // while models are being moved the window stays open, so the result (and what failed) is always shown
+            FormClosing += (o, e) => { if (busy) e.Cancel = true; };
+        }
+        bool busy;
+        void Post(Action a)
+        {
+            try { if (!IsDisposed && IsHandleCreated) BeginInvoke(a); } catch (InvalidOperationException) { }   // (ObjectDisposedException is one)
         }
 
         void Reload()
         {
             UseWaitCursor = true;
-            Task.Factory.StartNew(() => AiModels.All()).ContinueWith(t => BeginInvoke((Action)(() =>
+            Task.Factory.StartNew(() => AiModels.All()).ContinueWith(t => Post(() =>
             {
                 UseWaitCursor = false;
                 models = t.IsFaulted ? new List<AiModel>() : t.Result;
@@ -112,7 +119,7 @@ namespace CDriveCleaner
                 list.EndUpdate();
                 status.Text = Summary(models) + " " + (Lang.Hebrew ? "\"משחרר\" הוא מה שהסרת המודל משחררת. סגרו את Ollama ו-LM Studio לפני ההסרה."
                                                                     : "\"Frees\" is what removing it frees. Close Ollama and LM Studio before removing.");
-            })));
+            }));
         }
 
         void RemoveTicked()
@@ -124,7 +131,7 @@ namespace CDriveCleaner
                 ? "להעביר " + pick.Count + " מודלים (" + Fs.Fmt(bytes) + ") לביטול?\n\nהם נשמרים בביטול לפי הימים שנקבעו, ואז נמחקים לגמרי. כדי לפנות את המקום מיד, מחקו אותם בכלים > ביטול. מודל שהוסר יורד שוב באפליקציה שלו כשצריך."
                 : "Move " + pick.Count + (pick.Count == 1 ? " model (" : " models (") + Fs.Fmt(bytes) + ") to Undo?\n\nThey are kept in Undo for its days, then deleted for good. To free the space at once, delete them in Tools > Undo. A removed model is downloaded again in its tool when needed.";
             if (NiceBox.Show(this, q, "Elixar", MessageBoxButtons.OKCancel, MessageBoxIcon.Question, 1) != DialogResult.OK) return;
-            btnRemove.Enabled = false; UseWaitCursor = true;
+            btnRemove.Enabled = false; UseWaitCursor = true; busy = true;
             Task.Factory.StartNew(() =>
             {
                 var problems = new List<string>(); long moved = 0;
@@ -132,14 +139,14 @@ namespace CDriveCleaner
                     try { using (ChangeLog.In("AI models")) moved += AiModels.Remove(m, log); if (log != null) log("AI models: moved " + m.Tool + " " + m.Name + " to Undo."); }
                     catch (Exception ex) { problems.Add(m.Name + ": " + ex.Message); }
                 return Tuple.Create(moved, problems);
-            }).ContinueWith(t => BeginInvoke((Action)(() =>
+            }).ContinueWith(t => Post(() =>
             {
-                UseWaitCursor = false;
+                UseWaitCursor = false; busy = false;
                 var r = t.IsFaulted ? Tuple.Create(0L, new List<string> { t.Exception.GetBaseException().Message }) : t.Result;
                 string msg = (Lang.Hebrew ? "הועברו לביטול: " : "Moved to Undo: ") + Fs.Fmt(r.Item1) + "." + (r.Item2.Count > 0 ? "\n\n" + string.Join("\n", r.Item2.Take(8)) : "");
                 NiceBox.Show(this, msg, "Elixar", MessageBoxButtons.OK, r.Item2.Count > 0 ? MessageBoxIcon.Warning : MessageBoxIcon.Information, 1);
                 Reload();
-            })));
+            }));
         }
     }
 }

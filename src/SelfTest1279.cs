@@ -41,10 +41,16 @@ namespace CDriveCleaner
                     var rep = Health.Evaluate(new HealthFacts { Free = 100L << 30, Total = 500L << 30, PermissionsLog = 66L << 30, PermissionsFix = false }, Now, null);
                     var f = rep.Items.FirstOrDefault(i => i.Key == "permlog");
                     if (f == null || f.Act != HAct.WindowsUpdate || f.Level != HLevel.Warn) return "health finding without the fix";
-                    foreach (var b in new[] { new[] { 26100, 8737 }, new[] { 26200, 9100 }, new[] { 26300, 1 } })
+                    foreach (var b in new[] { new[] { 26100, 8737 }, new[] { 26200, 9100 }, new[] { 26300, 10248 } })
                     {
                         var bb = b; PermissionsLogBug.BuildOverride = () => bb;
                         if (!PermissionsLogBug.FixInstalled()) return b[0] + "." + b[1] + " has the fix";
+                    }
+                    // 26H2 before the fix, and 26H1 (build 28000) or an unknown build, where Microsoft never said: not assumed
+                    foreach (var b in new[] { new[] { 26300, 8000 }, new[] { 28000, 3779 }, new[] { 29500, 1 } })
+                    {
+                        var bb = b; PermissionsLogBug.BuildOverride = () => bb;
+                        if (PermissionsLogBug.FixInstalled()) return b[0] + "." + b[1] + " isn't known to have the fix";
                     }
                     PermissionsLogBug.BuildOverride = () => new[] { 22631, 6000 };
                     if (PermissionsLogBug.FixInstalled()) return "Windows 11 23H2: the fix isn't known there";
@@ -256,6 +262,82 @@ namespace CDriveCleaner
                 foreach (var v in new[] { "0.35.0", "0.36.1", "1.0", "", null, "abc", "99999999999.1" }) if (AiModels.OllamaOutdated(v)) return (v ?? "null") + " is flagged";
                 AiModels.OllamaExeOverride = () => Path.Combine(dir, "nope.exe");
                 try { if (AiModels.OllamaVersion() != null) return "a missing program has a version"; } finally { AiModels.OllamaExeOverride = null; }
+                return null;
+            });
+
+            Run(check, "Windows support: a version that no longer gets security updates is reported (Windows 10, 24H2 Home and Pro since 13 October 2026), with a heads-up 60 days before; supported versions, LTSC and Server never are", () =>
+            {
+                Func<int, string, WindowsSupport.Verdict> v = (b, ed) => WindowsSupport.Check(new WindowsSupport.Info { Build = b, Edition = ed, Kind = "Client" }, Now);
+                var w = v(26100, "Professional");
+                if (w == null || !w.Ended || w.Name != "Windows 11 24H2") return "24H2 Pro";
+                if (v(26100, "Core") == null || v(26100, "ProfessionalWorkstation") == null || v(26100, "ProfessionalEducation") == null) return "24H2 Home, Pro for Workstations, Pro Education";
+                if (v(26100, "Enterprise") != null || v(26100, "Education") != null) return "24H2 Enterprise and Education have until October 2027";
+                w = v(22631, "Enterprise"); if (w == null || !w.Ended) return "23H2 Enterprise ended 10 November 2026";
+                w = v(19045, "Core"); if (w == null || !w.Ended || w.MaybeEsu || w.Name != "Windows 10") return "Windows 10 Home";
+                w = v(19045, "Enterprise"); if (w == null || !w.MaybeEsu) return "Windows 10 Enterprise: organizations can still buy updates";
+                foreach (var ok in new[] { 26200, 26300, 28000, 30000 }) if (v(ok, "Professional") != null) return ok + " is supported";
+                foreach (var ed in new[] { "EnterpriseS", "IoTEnterpriseS", "EnterpriseSN", "IoTEnterpriseSK" }) if (v(19044, ed) != null || v(26100, ed) != null) return ed + " is LTSC";
+                if (WindowsSupport.Check(new WindowsSupport.Info { Build = 26100, Edition = "ServerDatacenter", Kind = "Server" }, Now) != null) return "Server";
+                if (WindowsSupport.Check(null, Now) != null || v(0, "") != null) return "unknown";
+                // 60 days before: a heads-up, not an alarm
+                w = WindowsSupport.Check(new WindowsSupport.Info { Build = 26100, Edition = "Professional", Kind = "Client" }, new DateTime(2026, 9, 1));
+                if (w == null || w.Ended || w.DaysLeft != 42) return "heads-up: " + (w == null ? "none" : w.DaysLeft.ToString());
+                if (WindowsSupport.Check(new WindowsSupport.Info { Build = 26100, Edition = "Professional", Kind = "Client" }, new DateTime(2026, 6, 1)) != null) return "too early for a heads-up";
+                var rep = Health.Evaluate(new HealthFacts { Free = 100L << 30, Total = 500L << 30, Uac = true, Windows = new WindowsSupport.Info { Build = 26100, Edition = "Core", Kind = "Client" } }, Now, null);
+                var f = rep.Items.FirstOrDefault(i => i.Key == "winsupport");
+                if (f == null || f.Level != HLevel.Bad || f.Act != HAct.WindowsUpdate || !f.Detail.Contains("13 October 2026")) return "health finding: " + (f == null ? "none" : f.Level + " " + f.Detail);
+                rep = Health.Evaluate(new HealthFacts { Free = 100L << 30, Total = 500L << 30, Uac = true, Windows = new WindowsSupport.Info { Build = 26200, Edition = "Core", Kind = "Client" } }, Now, null);
+                if (rep.Items.Any(i => i.Key == "winsupport")) return "25H2 reported";
+                if (Win.IsWindows && WindowsSupport.Read() == null) return "this Windows' own version couldn't be read";
+                return null;
+            });
+
+            Run(check, "New windows, sturdier: closed before their list is ready (no crash), the AI models window can't close while models are moving, Show files stops in a tree of empty folders, and 2000 Ollama models are counted quickly", () =>
+            {
+                // closed before the list was ready
+                using (var fv = new FilesViewForm(new CleanItem { Name = "x", Where = R }, new System.Drawing.Font("Arial", 9), null)) { fv.Dispose(); var post = typeof(FilesViewForm).GetMethod("Post", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance); post.Invoke(fv, new object[] { (Action)(() => { throw new Exception("ran on a closed window"); }) }); }
+                using (var am = new AiModelsForm(new System.Drawing.Font("Arial", 9), null, null))
+                {
+                    var bf = typeof(AiModelsForm).GetField("busy", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                    bf.SetValue(am, true);
+                    var e = new System.Windows.Forms.FormClosingEventArgs(System.Windows.Forms.CloseReason.UserClosing, false);
+                    typeof(System.Windows.Forms.Form).GetMethod("OnFormClosing", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(am, new object[] { e });
+                    if (!e.Cancel) return "the AI models window closed while models were moving";
+                    bf.SetValue(am, false);
+                    e = new System.Windows.Forms.FormClosingEventArgs(System.Windows.Forms.CloseReason.UserClosing, false);
+                    typeof(System.Windows.Forms.Form).GetMethod("OnFormClosing", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(am, new object[] { e });
+                    if (e.Cancel) return "the AI models window can't close";
+                }
+                // a tree of empty folders
+                string deep = Path.Combine(R, "emptytree"); if (Directory.Exists(deep)) Directory.Delete(deep, true);
+                for (int i = 0; i < FilesView.MaxFolders + 300; i++) Directory.CreateDirectory(Path.Combine(deep, (i / 100).ToString(), (i % 100).ToString()));
+                Directory.CreateDirectory(Path.Combine(deep, "zz")); File.WriteAllText(Path.Combine(deep, "zz", "a.txt"), "x");
+                int looked; var sw = System.Diagnostics.Stopwatch.StartNew();
+                FilesView.Biggest(new[] { deep }, out looked);
+                if (sw.Elapsed.TotalSeconds > 20) return "empty folders took " + sw.Elapsed.TotalSeconds + " s";
+                Directory.Delete(deep, true);
+                // 2000 Ollama models sharing one file
+                string home = Path.Combine(R, "ai-many"); if (Directory.Exists(home)) Directory.Delete(home, true);
+                string mroot = Path.Combine(home, ".ollama", "models"), blobs = Path.Combine(mroot, "blobs"); Directory.CreateDirectory(blobs);
+                string shared = new string('c', 64); File.WriteAllBytes(Path.Combine(blobs, "sha256-" + shared), new byte[10]);
+                for (int i = 0; i < 2000; i++)
+                {
+                    string own = i.ToString("x64").Substring(0, 64).Replace(' ', '0');
+                    own = own.PadLeft(64, '0'); own = own.Length > 64 ? own.Substring(own.Length - 64) : own;
+                    File.WriteAllBytes(Path.Combine(blobs, "sha256-" + own), new byte[3]);
+                    string md = Path.Combine(mroot, "manifests", "registry.ollama.ai", "library", "m" + i); Directory.CreateDirectory(md);
+                    File.WriteAllText(Path.Combine(md, "latest"), "{\"layers\":[{\"digest\":\"sha256:" + own + "\"},{\"digest\":\"sha256:" + shared + "\"}]}");
+                }
+                AiModels.HomeOverride = () => home; AiModels.EnvOverride = n => null;
+                try
+                {
+                    sw = System.Diagnostics.Stopwatch.StartNew();
+                    var l = AiModels.Ollama();
+                    if (l.Count != 2000) return "models: " + l.Count;
+                    if (l.Any(m => m.OwnBytes != 3 || m.Bytes != 13)) return "what removing frees: " + l[0].OwnBytes + " of " + l[0].Bytes;
+                    if (sw.Elapsed.TotalSeconds > 30) return "2000 models took " + sw.Elapsed.TotalSeconds + " s";
+                }
+                finally { AiModels.HomeOverride = null; AiModels.EnvOverride = null; Directory.Delete(home, true); }
                 return null;
             });
 

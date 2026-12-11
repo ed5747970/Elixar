@@ -582,7 +582,11 @@ namespace CDriveCleaner
             undoSearch = new TextBox { Width = S(220), Margin = new Padding(S(16), S(6), 0, 0) };
             var lblFind = new Label { AutoSize = true, Text = "Find:", Margin = new Padding(S(16), S(9), 0, 0) };
             row.Controls.AddRange(new Control[] { btnUndoRestore, btnUndoDelete, btnUndoOpen, btnUndoRefresh, lblFind, undoSearch });
-            undoSearch.TextChanged += (o, e) => FillUndo();
+            // a big Undo (a cache clean keeps every file's path) is searched once typing pauses, not on every key
+            var undoTyping = new System.Windows.Forms.Timer { Interval = 250 };
+            undoTyping.Tick += (o, e) => { undoTyping.Stop(); FillUndo(); };
+            undoSearch.TextChanged += (o, e) => { undoTyping.Stop(); undoTyping.Start(); };
+            undoSearch.Disposed += (o, e) => undoTyping.Dispose();
             t.Controls.Add(Title("Undo"), 0, 0); t.Controls.Add(undoStatus, 0, 1); t.Controls.Add(undoList, 0, 2); t.Controls.Add(row, 0, 3);
             pageUndo.Controls.Add(t);
             undoList.SelectedIndexChanged += (o, e) => UpdateUndoButtons();

@@ -155,8 +155,11 @@ namespace CDriveCleaner
                 catch { }
             }
             // what removing one frees: its files that no other model uses
+            // (counted once: 2000 models sharing files would otherwise take minutes)
+            var users = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (var m in list) foreach (var b in m.Blobs) { int n; users.TryGetValue(b, out n); users[b] = n + 1; }
             foreach (var m in list)
-                m.OwnBytes = m.Blobs.Where(b => !list.Any(o => o != m && o.Blobs.Contains(b, StringComparer.OrdinalIgnoreCase))).Sum(b => { try { return new FileInfo(b).Length; } catch { return 0L; } });
+                m.OwnBytes = m.Blobs.Where(b => users[b] == 1).Sum(b => { try { return new FileInfo(b).Length; } catch { return 0L; } });
             return list;
         }
         static void Walk(string d, int depth, int want, List<string> into)
@@ -277,8 +280,9 @@ namespace CDriveCleaner
                 if (me == null) throw new IOException("This model is no longer there.");
                 paths.Add(me.Manifest);
                 string blobs = Path.Combine(root, "blobs");
+                var others = new HashSet<string>(now.Where(o => o != me).SelectMany(o => o.Blobs), StringComparer.OrdinalIgnoreCase);
                 foreach (var b in me.Blobs)
-                    if (Under(b, blobs) && !now.Any(o => o != me && o.Blobs.Contains(b, StringComparer.OrdinalIgnoreCase))) paths.Add(b);
+                    if (Under(b, blobs) && !others.Contains(b)) paths.Add(b);
             }
             else
             {

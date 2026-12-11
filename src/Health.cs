@@ -50,6 +50,7 @@ namespace CDriveCleaner
         public long SearchIndex = -1;   // Windows Search's index, bytes (-1 unknown)
         public long PermissionsLog = -1, Recall = -1;   // 2026: Windows' permissions-log bug, Recall snapshots (bytes, -1 unknown)
         public bool PermissionsFix;
+        public WindowsSupport.Info Windows;   // build and edition, for "no longer gets security updates"
         public BatteryInfo Battery;     // null: no battery (or unknown)
         public int AutostartsBad = -1;  // tasks and services apps added that look like unwanted software (-1 unknown)
         public bool GrowthCheckStuck;   // the daily growing-folders reading ran out of time 2 days in a row
@@ -312,6 +313,23 @@ namespace CDriveCleaner
                     }
                     else add(new HFind { Area = "Security", Key = "wu", Level = HLevel.Ok, Title = H("Windows Update is working", "Windows Update עובד"),
                                          Detail = H("Last update installed " + (days == 0 ? "today" : Plural(days, "day", "days") + " ago"), "העדכון האחרון הותקן " + (days == 0 ? "היום" : "לפני " + days + " ימים")) });
+                }
+                var ws = WindowsSupport.Check(f.Windows, now);
+                if (ws != null)
+                {
+                    string when = ws.End.ToString("d MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
+                    string esu = ws.MaybeEsu ? H(" (unless your organization pays for Extended Security Updates)", " (אלא אם הארגון שלכם משלם על עדכוני אבטחה מורחבים)") : "";
+                    string move = ws.Name == "Windows 10"
+                        ? H("Move to Windows 11 if this PC can run it (free, in Windows Update); otherwise keep it off risky sites and keep your apps and browser updated.", "עברו ל-Windows 11 אם המחשב יכול להריץ אותו (בחינם, ב-Windows Update); אחרת הימנעו מאתרים מסוכנים ושמרו את האפליקציות והדפדפן מעודכנים.")
+                        : H("Install the newest Windows 11 version in Windows Update (free).", "התקינו את הגרסה החדשה ביותר של Windows 11 ב-Windows Update (בחינם).");
+                    if (ws.Ended)
+                        add(new HFind { Area = "Security", Key = "winsupport", Level = ws.MaybeEsu ? HLevel.Warn : HLevel.Bad, Penalty = ws.MaybeEsu ? 15 : 30, Act = HAct.WindowsUpdate, Button = "Open Windows Update", CanIgnore = ws.MaybeEsu,
+                                        Title = H(ws.Name + " no longer gets security updates", ws.Name + " כבר לא מקבל עדכוני אבטחה"),
+                                        Detail = H("They ended on " + when + esu + ". New security holes stay open on this PC. ", "הם הסתיימו ב-" + when + esu + ". פרצות אבטחה חדשות נשארות פתוחות במחשב הזה. ") + move });
+                    else
+                        add(new HFind { Area = "Security", Key = "winsupport", Level = HLevel.Info, Penalty = 5, Act = HAct.WindowsUpdate, Button = "Open Windows Update",
+                                        Title = H(ws.Name + "'s security updates end in " + Plural(Math.Max(ws.DaysLeft, 1), "day", "days"), "עדכוני האבטחה של " + ws.Name + " מסתיימים בעוד " + Math.Max(ws.DaysLeft, 1) + " ימים"),
+                                        Detail = H("On " + when + esu + ". ", "ב-" + when + esu + ". ") + move });
                 }
                 if (f.RestartPending)
                     add(new HFind { Area = "Security", Key = "restart", Level = HLevel.Info, Penalty = 5, Act = HAct.Restart, Title = H("Windows is waiting for a restart", "Windows ממתין להפעלה מחדש"),
@@ -586,6 +604,7 @@ namespace CDriveCleaner
             try { f.Battery = CDriveCleaner.Battery.Read(); f.BatteryHistory = CDriveCleaner.Battery.History(); } catch { }
             try { f.AutostartsBad = Autostarts.Suspicious(Autostarts.Read(true, true)); } catch { }
             if (!Win.IsWindows) return f;
+            try { f.Windows = WindowsSupport.Read(); } catch { }
 
             say("Reading Windows Security, updates and error records...");
             try { Parse(ScriptOverride != null ? ScriptOverride() : Sys.RunPowerShell(Script, 120000), f); } catch { }

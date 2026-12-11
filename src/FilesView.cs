@@ -11,7 +11,7 @@ namespace CDriveCleaner
 {
     public static class FilesView
     {
-        public const int MaxShown = 500, MaxLooked = 50000;
+        public const int MaxShown = 500, MaxLooked = 50000, MaxFolders = 20000;
 
         public static List<string> PathsOf(CleanItem it)
         {
@@ -39,7 +39,8 @@ namespace CDriveCleaner
                     else if (Directory.Exists(p) && (new DirectoryInfo(p).Attributes & FileAttributes.ReparsePoint) == 0) stack.Push(p);
                 }
                 catch { }
-            while (stack.Count > 0 && looked < MaxLooked)
+            int folders = 0;
+            while (stack.Count > 0 && looked < MaxLooked && folders++ < MaxFolders)   // a tree of empty folders can't make it run forever
             {
                 var d = new DirectoryInfo(stack.Pop());
                 try
@@ -80,8 +81,8 @@ namespace CDriveCleaner
             Shown += (o, e) =>
             {
                 UseWaitCursor = true;
-                var paths = FilesView.PathsOf(it);
-                Task.Factory.StartNew(() => { int n; var l = FilesView.Biggest(paths, out n); return Tuple.Create(l, n); }).ContinueWith(tk => BeginInvoke((Action)(() =>
+                // an item's own list can take a moment (it looks in every browser profile): never on the window's thread
+                Task.Factory.StartNew(() => { int n; var l = FilesView.Biggest(FilesView.PathsOf(it), out n); return Tuple.Create(l, n); }).ContinueWith(tk => Post(() =>
                 {
                     UseWaitCursor = false;
                     if (tk.IsFaulted) { status.Text = tk.Exception.GetBaseException().Message; return; }
@@ -98,8 +99,13 @@ namespace CDriveCleaner
                     status.Text = l.Count == 0 ? (he ? "אין כאן קבצים כרגע." : "No files here right now.")
                         : (he ? "הקבצים הגדולים ביותר (" + l.Count + " מתוך " + looked + (looked >= FilesView.MaxLooked ? "+" : "") + " שנבדקו). רק לצפייה: הניקוי עצמו נעשה בלשונית המנקה."
                               : "The biggest files (" + l.Count + " of " + looked + (looked >= FilesView.MaxLooked ? "+" : "") + " looked at). Just to look: cleaning is done in the Cleaner.");
-                })));
+                }));
             };
+        }
+        // closed before the list was ready: nothing to show it in
+        void Post(Action a)
+        {
+            try { if (!IsDisposed && IsHandleCreated) BeginInvoke(a); } catch (InvalidOperationException) { }   // (ObjectDisposedException is one)
         }
     }
 }
