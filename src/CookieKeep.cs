@@ -239,8 +239,31 @@ namespace CDriveCleaner
         // A file from your folders, opened with administrator rights: its schema must not be able to call functions (needs a
         // SQLite new enough to switch that off and say so - an older Windows' one is refused), and "virtual" tables (special
         // modules, where SQLite's worst bugs have been) are refused. Browsers' own files have none.
+        // Before SQLite reads them: the file's page size must be a real one, and a write-ahead log must be a real one with the
+        // same page size. SQLite before 3.54.0 (Windows' own copy may be older) read memory it shouldn't from a log with an
+        // undersized page size (CVE-2026-119375) - that memory would have been written into the file put back in your folder.
+        public static void CheckHeaders(string f)
+        {
+            var h = new byte[100];
+            using (var fs = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.Read))
+                if (fs.Read(h, 0, 100) != 100 || Encoding.ASCII.GetString(h, 0, 15) != "SQLite format 3") throw new IOException("it isn't a normal database, so Elixar won't open it");
+            int page = (h[16] << 8) | h[17]; if (page == 1) page = 65536;
+            if (page < 512 || page > 65536 || (page & (page - 1)) != 0) throw new IOException("its page size isn't a normal one, so Elixar won't open it");
+            string wal = f + "-wal";
+            if (!File.Exists(wal) || new FileInfo(wal).Length == 0) return;
+            var w = new byte[32];
+            using (var fs = new FileStream(wal, FileMode.Open, FileAccess.Read, FileShare.Read))
+                if (fs.Read(w, 0, 32) != 32) throw new IOException("its log isn't a normal one, so Elixar won't open it");
+            uint magic = (uint)((w[0] << 24) | (w[1] << 16) | (w[2] << 8) | w[3]);
+            uint ver = (uint)((w[4] << 24) | (w[5] << 16) | (w[6] << 8) | w[7]);
+            long wpage = ((long)w[8] << 24) | ((long)w[9] << 16) | ((long)w[10] << 8) | w[11];
+            if ((magic != 0x377f0682 && magic != 0x377f0683) || ver != 3007000 || wpage != page)
+                throw new IOException("its log isn't a normal one, so Elixar won't open it");
+        }
+
         public static SqliteDb OpenUntrusted(string copy)
         {
+            CheckHeaders(copy);
             var db = new SqliteDb(copy, false);
             try
             {

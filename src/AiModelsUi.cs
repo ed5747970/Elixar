@@ -19,6 +19,12 @@ namespace CDriveCleaner
                 var l = AiModels.All();
                 foreach (var m in l.Take(15)) say("  " + m.Tool + "  " + m.Name + "  " + Fs.Fmt(m.Bytes) + (m.SameAs.Length > 0 ? "  (also in " + m.SameAs + ")" : ""));
                 string d = AiModelsForm.Summary(l);
+                string ov = AiModels.OllamaVersion();
+                if (AiModels.OllamaOutdated(ov))
+                {
+                    string warn = Lang.Hebrew ? " Ollama " + ov + " ישן מ-0.35.0, שתיקן פרצות אבטחה ידועות: עדכנו אותו." : " Ollama " + ov + " is older than 0.35.0, which fixed known security holes: update it.";
+                    say("  " + warn.Trim()); d += warn;
+                }
                 UI(() => lblAi.Text = d);
             });
             var row = ((FlowLayoutPanel)g.Tag).Controls.OfType<FlowLayoutPanel>().First();

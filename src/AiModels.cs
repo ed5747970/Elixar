@@ -223,6 +223,31 @@ namespace CDriveCleaner
             return list;
         }
 
+        // Ollama for Windows before 0.35.0 has known security holes (2026: its updater could be made to run other programs,
+        // and a crafted model download could write outside its folder). Its version is read from the program's file (never run).
+        public static readonly Version OllamaSafe = new Version(0, 35, 0);
+        public static Func<string> OllamaExeOverride;   // self-test
+        public static string OllamaVersion()
+        {
+            try
+            {
+                string exe = OllamaExeOverride != null ? OllamaExeOverride() : Path.Combine(UserDirs.Local, "Programs", "Ollama", "ollama.exe");
+                if (!File.Exists(exe) || (File.GetAttributes(exe) & FileAttributes.ReparsePoint) != 0) return null;
+                var vi = System.Diagnostics.FileVersionInfo.GetVersionInfo(exe);
+                string v = (vi.ProductVersion ?? vi.FileVersion ?? "").Trim();
+                return v.Length == 0 ? null : v;
+            }
+            catch { return null; }
+        }
+        public static bool OllamaOutdated(string version)
+        {
+            if (string.IsNullOrEmpty(version)) return false;
+            var m = Regex.Match(version, @"^v?([0-9]{1,4})\.([0-9]{1,4})(?:\.([0-9]{1,6}))?");
+            if (!m.Success) return false;
+            var v = new Version(Num.I(m.Groups[1].Value), Num.I(m.Groups[2].Value), m.Groups[3].Success ? Num.I(m.Groups[3].Value) : 0);
+            return v < OllamaSafe;
+        }
+
         public static long TwinMin = 100L << 20;   // a file this big, the same size in two tools: the same model (self-test: smaller)
         public static List<AiModel> All()
         {

@@ -57,6 +57,20 @@ NEW IN 1.2.66
 - Tools > Old accounts: accounts nobody signed in to for 6 months on a
   shared PC. Nothing ticked, asks twice, Windows' own profile removal.
 
+NEW IN 1.2.79
+- Tools > System space: Point-in-time restore explained (Windows 11,
+  on by itself on 200 GB+ drives since July 2026, up to 2% of the
+  drive); Recall snapshots measured; the 2026 Windows permissions-log
+  bug detected. Elixar only shows these and opens Windows' settings.
+- Local AI models (Ollama, LM Studio, Hugging Face): sizes, models
+  downloaded twice, removal to Undo; old Ollama versions flagged.
+- Cleaner: "Show files..." lists what an item works on. Undo: Find.
+- AI code editors' caches (Cursor, Windsurf, Trae, Kiro).
+- Security: 40 parsers fuzzed on every build; crafted browser-database
+  logs refused (SQLite CVE-2026-119375); releases carry signed build
+  provenance. Check a download:
+    gh attestation verify Elixar.zip --repo ed5747970/Elixar
+
 NEW IN 1.2.78
 - Safety round for 1.2.77's new items: browser databases and the
   cookie keep-list swap files all-or-nothing (a journal still in use

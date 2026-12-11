@@ -229,6 +229,36 @@ namespace CDriveCleaner
                 return null;
             });
 
+            Run(check, "Databases from your folders: a write-ahead log with another page size (the SQLite memory-read hole, CVE-2026-119375) or a database with an impossible page size is refused before SQLite reads it; Ollama before 0.35.0 is flagged as outdated", () =>
+            {
+                string dir = Path.Combine(R, "dbhdr"); if (Directory.Exists(dir)) Directory.Delete(dir, true); Directory.CreateDirectory(dir);
+                string f = Path.Combine(dir, "History");
+                using (var db = new SqliteDb(f, true)) { db.Exec("CREATE TABLE t (id INTEGER PRIMARY KEY, b BLOB)"); db.Exec("INSERT INTO t VALUES (1, randomblob(100))"); }
+                CookieKeep.CheckHeaders(f);   // a normal one passes
+                var wal = new byte[32 + 24 + 512];
+                new byte[] { 0x37, 0x7f, 0x06, 0x82, 0x00, 0x2d, 0xe2, 0x18, 0x00, 0x00, 0x02, 0x00 }.CopyTo(wal, 0);   // magic, 3007000, page 512
+                File.WriteAllBytes(f + "-wal", wal);
+                try { CookieKeep.CheckHeaders(f); return "a log with another page size was accepted"; } catch (IOException) { }
+                string undo = Path.Combine(dir, "undo"); Directory.CreateDirectory(undo);
+                CookieKeep.WorkOverride = Path.Combine(dir, "work"); Quarantine.OverrideRoot = undo; CookieKeep.FreeOverride = () => 100L << 30;
+                try
+                {
+                    long len = new FileInfo(f).Length; var log = new List<string>();
+                    CookieKeep.Shrink(new[] { f }, null, log.Add);
+                    if (new FileInfo(f).Length != len || !File.Exists(f + "-wal")) return "packed with a crafted log";
+                    if (!string.Join(" ", log).Contains("log isn't a normal one") && !string.Join(" ", log).Contains("already tight")) return "log: " + string.Join(" | ", log);
+                }
+                finally { CookieKeep.WorkOverride = null; Quarantine.OverrideRoot = null; CookieKeep.FreeOverride = null; }
+                File.Delete(f + "-wal");
+                var bytes = File.ReadAllBytes(f); bytes[16] = 0x03; bytes[17] = 0xE8; File.WriteAllBytes(f, bytes);   // page size 1000
+                try { CookieKeep.CheckHeaders(f); return "an impossible page size was accepted"; } catch (IOException) { }
+                foreach (var v in new[] { "0.22.0", "0.34.9", "v0.12.10", "0.6" }) if (!AiModels.OllamaOutdated(v)) return v + " isn't flagged";
+                foreach (var v in new[] { "0.35.0", "0.36.1", "1.0", "", null, "abc", "99999999999.1" }) if (AiModels.OllamaOutdated(v)) return (v ?? "null") + " is flagged";
+                AiModels.OllamaExeOverride = () => Path.Combine(dir, "nope.exe");
+                try { if (AiModels.OllamaVersion() != null) return "a missing program has a version"; } finally { AiModels.OllamaExeOverride = null; }
+                return null;
+            });
+
             Fuzz(R, check);
         }
 
