@@ -121,14 +121,14 @@ namespace CDriveCleaner
         // Windows' clipboard history (Win+V, Windows 10 1809 and later): Windows' own call clears it; pinned items stay
         public const string ClipboardHistoryScript =
             "[void][Windows.ApplicationModel.DataTransfer.Clipboard,Windows.ApplicationModel.DataTransfer,ContentType=WindowsRuntime]; " +
-            "if ([Windows.ApplicationModel.DataTransfer.Clipboard]::IsHistoryEnabled()) { [void][Windows.ApplicationModel.DataTransfer.Clipboard]::ClearHistory(); 'cleared' } else { 'off' }";
+            "if ([Windows.ApplicationModel.DataTransfer.Clipboard]::IsHistoryEnabled()) { if ([Windows.ApplicationModel.DataTransfer.Clipboard]::ClearHistory()) { 'cleared' } else { 'refused' } } else { 'off' }";
         static void ClearClipboardHistory(Action<string> log)
         {
             if (!Win.IsWindows || Environment.OSVersion.Version.Build < 17763) return;
             try
             {
                 string r = (Sys.RunPowerShell(ClipboardHistoryScript, 20000) ?? "").Trim();
-                if (log != null) log(r.EndsWith("cleared") ? "  Clipboard history (Win+V) cleared; pinned items kept" : r.EndsWith("off") ? "  Clipboard history (Win+V) is off" : "  Clipboard history: " + r);
+                if (log != null) log(r.EndsWith("cleared") ? "  Clipboard history (Win+V) cleared; pinned items kept" : r.EndsWith("off") ? "  Clipboard history (Win+V) is off" : r.EndsWith("refused") ? "  Clipboard history (Win+V): Windows didn't clear it (clear it yourself: Win+V > Clear all)" : "  Clipboard history: " + r);
             }
             catch (Exception e) { if (log != null) log("  Clipboard history: " + e.Message); }
         }

@@ -318,6 +318,7 @@ namespace CDriveCleaner
                 if (ws != null)
                 {
                     string when = ws.End.ToString("d MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
+                    if (Lang.Hebrew) try { when = ws.End.ToString("d בMMMM yyyy", new System.Globalization.CultureInfo("he-IL")); } catch { }
                     string esu = ws.MaybeEsu ? H(" (unless your organization pays for Extended Security Updates)", " (אלא אם הארגון שלכם משלם על עדכוני אבטחה מורחבים)") : "";
                     string move = ws.Name == "Windows 10"
                         ? H("Move to Windows 11 if this PC can run it (free, in Windows Update); otherwise keep it off risky sites and keep your apps and browser updated.", "עברו ל-Windows 11 אם המחשב יכול להריץ אותו (בחינם, ב-Windows Update); אחרת הימנעו מאתרים מסוכנים ושמרו את האפליקציות והדפדפן מעודכנים.")

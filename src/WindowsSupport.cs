@@ -20,8 +20,9 @@ namespace CDriveCleaner
             { 22631, Tuple.Create("Windows 11 23H2", new DateTime(2025, 11, 11), new DateTime(2026, 11, 10)) },
             { 26100, Tuple.Create("Windows 11 24H2", new DateTime(2026, 10, 13), new DateTime(2027, 10, 12)) },
         };
-        // Windows 10 (22H2, the last): ended 14 October 2025; the paid-for or free Extended Security Updates year for homes
-        // ended 13 October 2026. Organizations can still buy more years, so there it's said, not assumed.
+        // Windows 10 (22H2, the last): ended 14 October 2025; the Extended Security Updates year for homes (free or paid)
+        // ended 13 October 2026. Organizations can still buy more years (Pro, Enterprise, Education), so there it's said,
+        // not assumed.
         static readonly DateTime Win10End = new DateTime(2025, 10, 14), Win10HomeEsuEnd = new DateTime(2026, 10, 13);
 
         public static Info Read()
@@ -58,8 +59,9 @@ namespace CDriveCleaner
             if (i.Build >= 10240 && i.Build < 22000)
             {
                 v.Name = "Windows 10";
+                bool home = i.Edition.StartsWith("Core", StringComparison.OrdinalIgnoreCase);   // Core, CoreN, CoreSingleLanguage...
                 v.End = ent ? Win10End : Win10HomeEsuEnd;
-                v.MaybeEsu = ent;
+                v.MaybeEsu = !home;   // Pro, Enterprise and Education can be on an organization's paid Extended Security Updates
             }
             else
             {

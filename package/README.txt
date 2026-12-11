@@ -1,4 +1,4 @@
-ELIXAR  (version 1.2.80)
+ELIXAR  (version 1.2.81)
 The cure for a cluttered PC
 Made by Elisar
 =======================
@@ -56,6 +56,13 @@ NEW IN 1.2.66
   rebuild when it is far too big (over 4 GB).
 - Tools > Old accounts: accounts nobody signed in to for 6 months on a
   shared PC. Nothing ticked, asks twice, Windows' own profile removal.
+
+NEW IN 1.2.81
+- Clearing the clipboard history (Win+V) says when Windows refused,
+  instead of reporting it cleared.
+- Windows 10 Pro, like Enterprise and Education, gets a warning you
+  can ignore (an organization can still buy security updates for it).
+- The end-of-support date is in Hebrew in the Hebrew app.
 
 NEW IN 1.2.80
 - Health warns when this Windows no longer gets security updates
@@ -136,7 +143,7 @@ NEW IN 1.2.73
   letters are shown as [?]; a crafted startup or menu entry can't hide
   the others; the scheduled clean's log and the sites you stay signed in
   to are readable by administrators only.
-- The full list is in the User Guide's version history (1.2.66 to 1.2.80).
+- The full list is in the User Guide's version history (1.2.66 to 1.2.81).
 
 NEW IN 1.2.65
 - PC health: Ignore now sticks for an app whose name has a symbol in it

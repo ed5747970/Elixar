@@ -275,6 +275,8 @@ namespace CDriveCleaner
                 w = v(22631, "Enterprise"); if (w == null || !w.Ended) return "23H2 Enterprise ended 10 November 2026";
                 w = v(19045, "Core"); if (w == null || !w.Ended || w.MaybeEsu || w.Name != "Windows 10") return "Windows 10 Home";
                 w = v(19045, "Enterprise"); if (w == null || !w.MaybeEsu) return "Windows 10 Enterprise: organizations can still buy updates";
+                w = v(19045, "Professional"); if (w == null || !w.MaybeEsu || !w.Ended) return "Windows 10 Pro: an organization can still buy updates for it too";
+                w = v(19045, "CoreSingleLanguage"); if (w == null || w.MaybeEsu) return "Windows 10 Home (single language) can't get more updates";
                 foreach (var ok in new[] { 26200, 26300, 28000, 30000 }) if (v(ok, "Professional") != null) return ok + " is supported";
                 foreach (var ed in new[] { "EnterpriseS", "IoTEnterpriseS", "EnterpriseSN", "IoTEnterpriseSK" }) if (v(19044, ed) != null || v(26100, ed) != null) return ed + " is LTSC";
                 if (WindowsSupport.Check(new WindowsSupport.Info { Build = 26100, Edition = "ServerDatacenter", Kind = "Server" }, Now) != null) return "Server";
@@ -288,6 +290,7 @@ namespace CDriveCleaner
                 if (f == null || f.Level != HLevel.Bad || f.Act != HAct.WindowsUpdate || !f.Detail.Contains("13 October 2026")) return "health finding: " + (f == null ? "none" : f.Level + " " + f.Detail);
                 rep = Health.Evaluate(new HealthFacts { Free = 100L << 30, Total = 500L << 30, Uac = true, Windows = new WindowsSupport.Info { Build = 26200, Edition = "Core", Kind = "Client" } }, Now, null);
                 if (rep.Items.Any(i => i.Key == "winsupport")) return "25H2 reported";
+                if (!Privacy.ClipboardHistoryScript.Contains("'refused'")) return "a refused clipboard clear would be reported as cleared";
                 if (Win.IsWindows && WindowsSupport.Read() == null) return "this Windows' own version couldn't be read";
                 return null;
             });
