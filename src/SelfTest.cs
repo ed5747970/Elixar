@@ -1371,7 +1371,7 @@ namespace CDriveCleaner
                         form.DiskHealthDone += () => { diskDone = true; maybeClose(); };
                         form.StoreDone += () => form.ShowUndo();
                         form.Shown += (o, e) => { form.RefreshApps(); form.ShowStoreTab(); };
-                        var timeout = new System.Windows.Forms.Timer { Interval = 12 * 60 * 1000 };   // a PC with many apps and a full C: takes a while
+                        var timeout = new System.Windows.Forms.Timer { Interval = 25 * 60 * 1000 };   // a PC with many apps and a full C: takes a while; a brand-new cloud PC reads its disk for the first time very slowly (GitHub's December 2026 image: 10+ minutes for Program Files)
                         timeout.Tick += (o, e) =>
                         {
                             timeout.Stop();
