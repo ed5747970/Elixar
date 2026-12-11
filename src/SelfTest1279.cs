@@ -414,6 +414,23 @@ namespace CDriveCleaner
                 return null;
             });
 
+            Run(check, "Uninstall's last step (removing Elixar's folder by name, after it closes) runs only on a real folder: not a link, and on Windows only one that only administrators can change", () =>
+            {
+                string d = Path.Combine(R, "rm-by-name"); Directory.CreateDirectory(d);
+                if (Win.IsWindows) { if (Setup.RemoveByNameOk(d) && !Locked.IsLocked(d)) return "a folder others can change"; }
+                else if (!Setup.RemoveByNameOk(d)) return "a plain folder refused";
+                if (Setup.RemoveByNameOk(Path.Combine(R, "no-such-folder"))) return "a folder that isn't there";
+                if (!Win.IsWindows)
+                {
+                    string ln = Path.Combine(R, "rm-by-name-link"); if (File.Exists(ln) || Directory.Exists(ln)) File.Delete(ln);
+                    try { Sys.Run("ln", "-s \"" + d + "\" \"" + ln + "\"", 5000); } catch { }
+                    if (Directory.Exists(ln) && Setup.RemoveByNameOk(ln)) return "a link";
+                    try { File.Delete(ln); } catch { }
+                }
+                Directory.Delete(d);
+                return null;
+            });
+
             Fuzz(R, check);
         }
 

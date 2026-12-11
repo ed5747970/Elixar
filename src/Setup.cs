@@ -11,6 +11,16 @@ namespace CDriveCleaner
     public static class Setup
     {
         // waits a moment for Elixar to close, then removes its folder; /d skips cmd's AutoRun commands
+        public static bool RemoveByNameOk(string dir)
+        {
+            try
+            {
+                if (!Directory.Exists(dir) || (File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0) return false;
+                if (!SafeDelete.NoLinks(dir)) return false;
+                return !Win.IsWindows || Locked.IsLocked(dir);
+            }
+            catch { return false; }
+        }
         public static string RemoveFolderArgs(string ping, string dir) { return "/d /c \"\"" + ping + "\" -n 4 127.0.0.1 >nul & rmdir /s /q \"" + dir + "\"\""; }
 
         public const string UninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Elixar";
@@ -124,7 +134,10 @@ namespace CDriveCleaner
                 // /d: cmd skips the AutoRun commands any program can set for your account
                 string sys = Environment.GetFolderPath(Environment.SpecialFolder.System);
                 string cmd = Path.Combine(sys, "cmd.exe"), ping = Path.Combine(sys, "PING.EXE");
-                Process.Start(new ProcessStartInfo(cmd, RemoveFolderArgs(ping, Install.Dir)) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = sys });
+                // this last removal goes by name (the running file can't delete itself by handle): only a folder that is still
+                // administrators-only, with no link anywhere in its path, so nobody else could have put a link to elsewhere in it
+                if (RemoveByNameOk(Install.Dir))
+                    Process.Start(new ProcessStartInfo(cmd, RemoveFolderArgs(ping, Install.Dir)) { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = sys });
             }
             catch { }
             if (purge) Purge();
