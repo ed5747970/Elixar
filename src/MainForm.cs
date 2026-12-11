@@ -57,7 +57,7 @@ namespace CDriveCleaner
         ListView list;
         Label lblTop, lblInfo;
         CheckBox chkRestore;
-        Button btnMeasure, btnSafe, btnNone, btnScan, btnClean, btnPlan, btnFiles;
+        Button btnMeasure, btnSafe, btnNone, btnScan, btnClean, btnPlan; LinkLabel btnFiles;
         ProgressBar progress;
         TextBox logBox;
 
@@ -188,14 +188,15 @@ namespace CDriveCleaner
             btnPlan.Click += (o, e) => OnPlan();
             var btnKeep = MakeButton("Cookies to keep...");
             btnKeep.Click += (o, e) => ShowCookieKeep();
-            btnFiles = MakeButton("Show files...");
-            btnFiles.Enabled = false;
-            btnFiles.Click += (o, e) =>
+            // a link beside the description, not another button: an extra button wrapped the row in a small window and pushed
+            // the description off the page
+            btnFiles = new LinkLabel { Text = "Show files...", AutoSize = true, Enabled = false, Anchor = AnchorStyles.Right | AnchorStyles.Top, Margin = new Padding(S(10), S(2), 0, 0) };
+            btnFiles.LinkClicked += (o, e) =>
             {
                 if (list.SelectedItems.Count == 0) return;
                 using (var f = new FilesViewForm((CleanItem)list.SelectedItems[0].Tag, Font, Icon)) { f.Shown += (o2, e2) => { Theme.Apply(f); Lang.Apply(f); }; f.ShowDialog(this); }
             };
-            flow.Controls.AddRange(new Control[] { btnPlan, btnMeasure, btnSafe, btnNone, btnScan, btnCleanApps, btnKeep, btnFiles });
+            flow.Controls.AddRange(new Control[] { btnPlan, btnMeasure, btnSafe, btnNone, btnScan, btnCleanApps, btnKeep });
             if (LinuxUi) { btnPlan.Visible = false; btnCleanApps.Visible = false; btnKeep.Visible = false; }   // the Dashboard's "Free ... safely" does this on Linux; apps are removed with the App Center
             btnClean = MakeButton("Clean selected");
             btnClean.Font = new Font("Segoe UI Semibold", 9.5f);
@@ -235,7 +236,10 @@ namespace CDriveCleaner
                 BackColor = SystemColors.Window
             };
 
-            bottom.Controls.Add(lblInfo, 0, 0);
+            var infoRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0) };
+            infoRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); infoRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            infoRow.Controls.Add(lblInfo, 0, 0); infoRow.Controls.Add(btnFiles, 1, 0);
+            bottom.Controls.Add(infoRow, 0, 0);
             bottom.Controls.Add(chkRestore, 0, 1);
             bottom.Controls.Add(btnRow, 0, 2);
             bottom.Controls.Add(progress, 0, 3);
