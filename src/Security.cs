@@ -470,6 +470,12 @@ namespace CDriveCleaner
 
         [StructLayout(LayoutKind.Sequential)]
         struct FILE_DISPOSITION_INFO { [MarshalAs(UnmanagedType.U1)] public bool DeleteFile; }
+        [StructLayout(LayoutKind.Sequential)]
+        struct FILE_DISPOSITION_INFO_EX { public uint Flags; }
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool SetFileInformationByHandle(SafeFileHandle h, int cls, ref FILE_DISPOSITION_INFO_EX info, uint size);
+        // self-test only: acts as if Windows were too old for FileDispositionInfoEx (the fallback is tested on today's Windows)
+        public static bool DispositionExForTest;
 
         [StructLayout(LayoutKind.Sequential)]
         struct FILE_ATTRIBUTE_TAG_INFO { public uint FileAttributes, ReparseTag; }
@@ -704,6 +710,23 @@ namespace CDriveCleaner
                         if (!Remove(path.TrimEnd('\\') + "\\" + name, real.TrimEnd('\\') + "\\" + name, depth + 1)) all = false;
                     }
                     if (!all) return false;
+                }
+                if (!dir)
+                {
+                    // a file is deleted without changing its attributes: Windows (10 1809 and later) can ignore read-only itself.
+                    // Clearing them first would also clear them on any other name of the same file (a hard link), which could be
+                    // a Windows file - the one thing this must never touch.
+                    if (!DispositionExForTest)
+                    {
+                        var ex = new FILE_DISPOSITION_INFO_EX { Flags = 0x1 /* DELETE */ | 0x10 /* IGNORE_READONLY_ATTRIBUTE */ };
+                        if (SetFileInformationByHandle(h, 21 /* FileDispositionInfoEx */, ref ex, 4)) return true;
+                        int err = Marshal.GetLastWin32Error();
+                        // invalid parameter / invalid function / not supported: Windows (or the drive's file system) is too old for it;
+                        // any other answer (in use, access denied) is the answer
+                        if (err != 87 && err != 1 && err != 50) return false;
+                    }
+                    // older Windows: attributes are cleared only on a file with no second name
+                    if ((bi.FileAttributes & 0x1) != 0 && SmartScan.LinksOf(h) != 1) { Blocked++; return false; }
                 }
                 var clear = new FILE_BASIC_INFO { FileAttributes = dir ? ATTR_DIRECTORY | (link ? ATTR_REPARSE : 0) : ATTR_NORMAL };
                 if ((bi.FileAttributes & 0x1) != 0 || (bi.FileAttributes & 0x4) != 0 || (bi.FileAttributes & 0x2) != 0)   // read-only, system, hidden

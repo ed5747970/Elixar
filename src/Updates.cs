@@ -211,6 +211,7 @@ namespace CDriveCleaner
             try
             {
                 if (!Locked.Lock(Path.Combine(Paths.Data, "update"))) { error = "Could not prepare a protected folder for the update."; return null; }
+                CleanOld(Path.Combine(Paths.Data, "update"));
                 Directory.CreateDirectory(dir);
                 byte[] manifest, sig;
                 manifest = Small(r.ManifestUrl); sig = Small(r.SigUrl);
@@ -232,6 +233,32 @@ namespace CDriveCleaner
                 return exe;
             }
             catch (Exception e) { error = "Update failed: " + e.Message; return null; }
+        }
+
+        // earlier updates' downloads (a zip and its files each) are no longer needed once installed: older than a day, and not
+        // the one Elixar is running from right now
+        public static int CleanOld(string updates)
+        {
+            int gone = 0;
+            try
+            {
+                string mine = Path.GetDirectoryName(Path.GetFullPath(Process.GetCurrentProcess().MainModule.FileName)) ?? "";
+                foreach (var d in Directory.GetDirectories(updates))
+                {
+                    try
+                    {
+                        if (!System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(d), "^[0-9a-f]{32}$")) continue;   // only folders Elixar made
+                        if ((mine + "\\").StartsWith(d + "\\", StringComparison.OrdinalIgnoreCase) || (mine + "/").StartsWith(d + "/", StringComparison.Ordinal)) continue;
+                        if ((File.GetAttributes(d) & FileAttributes.ReparsePoint) != 0) continue;
+                        if (Directory.GetLastWriteTimeUtc(d) > DateTime.UtcNow.AddDays(-1)) continue;
+                        if (Win.IsWindows) SafeDelete.Delete(d); else Directory.Delete(d, true);
+                        if (!Directory.Exists(d)) gone++;
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+            return gone;
         }
 
         // the new version waits for this one to close, puts itself in place and starts

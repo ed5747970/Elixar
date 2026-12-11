@@ -349,6 +349,71 @@ namespace CDriveCleaner
                 return null;
             });
 
+            Run(check, "Undo puts back only from inside its own batch (a stored name that's a path or \"..\" is left out), and old update downloads are cleaned (older than a day, only Elixar's own folders, never the running one)", () =>
+            {
+                foreach (var good in new[] { "1-cache", "12-Cookies", "1-hosts", "oem12.inf", "3-a-b-c" }) if (!Quarantine.PlainStored(good)) return "refused " + good;
+                foreach (var bad in new[] { "", ".", "..", "..\\x", "../x", "a\\b", "a/b", "C:x", "C:\\Windows\\x", "\\\\server\\s", " 1-x", "1-x ", "a\0b", new string('a', 256) })
+                    if (Quarantine.PlainStored(bad)) return "allowed " + bad.Replace("\0", "\\0");
+                // a batch whose list points outside it: those entries are left out and nothing moves
+                Quarantine.OverrideRoot = Path.Combine(R, "undo-plain");
+                try
+                {
+                    string outside = Path.Combine(R, "plain-outside.txt"), back = Path.Combine(R, "plain-back.txt");
+                    File.WriteAllText(outside, "keep"); if (File.Exists(back)) File.Delete(back);
+                    var b = Quarantine.Begin("plain test", "cache", 10);
+                    b.Items.Add(new[] { Path.Combine("..", "..", Path.GetFileName(R), "plain-outside.txt"), back, "4" });
+                    b.Items.Add(new[] { outside, back, "4" });
+                    Quarantine.Restore(b, null);
+                    if (!File.Exists(outside) || File.Exists(back)) return "something outside the batch was put back";
+                }
+                finally { Quarantine.OverrideRoot = null; }
+                // update downloads
+                string up = Path.Combine(R, "update-clean"); if (Directory.Exists(up)) Directory.Delete(up, true);
+                string oldOne = Path.Combine(up, new string('a', 32)), newOne = Path.Combine(up, new string('b', 32)), other = Path.Combine(up, "keep-me");
+                foreach (var d in new[] { oldOne, newOne, other }) { Directory.CreateDirectory(Path.Combine(d, "x")); File.WriteAllText(Path.Combine(d, "x", "f"), "1"); }
+                Directory.SetLastWriteTimeUtc(oldOne, DateTime.UtcNow.AddDays(-3)); Directory.SetLastWriteTimeUtc(other, DateTime.UtcNow.AddDays(-3));
+                int gone = Updates.CleanOld(up);
+                if (gone != 1 || Directory.Exists(oldOne) || !Directory.Exists(newOne) || !Directory.Exists(other)) return "cleaned " + gone;
+                Directory.Delete(up, true);
+                return null;
+            });
+
+            Run(check, "Deleting a read-only file never changes its attributes first: a second name (hard link) of a read-only, hidden, system file goes without the other name losing them; on Windows too old to skip read-only, such a file is left alone", () =>
+            {
+                if (!Win.IsWindows) return null;   // hard links and attributes: Windows only
+                string d = Path.Combine(R, "ro-links"); if (Directory.Exists(d)) { foreach (var f in Directory.GetFiles(d)) File.SetAttributes(f, FileAttributes.Normal); Directory.Delete(d, true); }
+                Directory.CreateDirectory(d);
+                string victim = Path.Combine(d, "victim.txt"); File.WriteAllText(victim, "keep");
+                var attrs = FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System;
+                File.SetAttributes(victim, attrs);
+                try
+                {
+                    foreach (bool old in new[] { false, true })
+                    {
+                        string hl = Path.Combine(d, "second-" + old + ".txt");
+                        try { Sys.Run("cmd.exe", "/c mklink /H \"" + hl + "\" \"" + victim + "\"", 15000); } catch { }
+                        if (!File.Exists(hl)) return null;   // can't make hard links here
+                        SafeDelete.DispositionExForTest = old;
+                        bool gone;
+                        try { gone = SafeDelete.Delete(hl); } finally { SafeDelete.DispositionExForTest = false; }
+                        if (File.GetAttributes(victim) != attrs) return (old ? "old Windows: " : "") + "the other name's file lost its attributes: " + File.GetAttributes(victim);
+                        if (!File.Exists(victim) || File.ReadAllText(victim) != "keep") return "the other name's file is gone";
+                        if (!old && (!gone || File.Exists(hl))) return "the second name wasn't deleted";
+                        if (old && (gone || !File.Exists(hl))) return "old Windows: deleted by clearing the shared attributes";
+                    }
+                    // a plain read-only file still goes, both ways
+                    foreach (bool old in new[] { false, true })
+                    {
+                        string ro = Path.Combine(d, "plain-" + old + ".txt"); File.WriteAllText(ro, "x"); File.SetAttributes(ro, FileAttributes.ReadOnly | FileAttributes.Hidden);
+                        SafeDelete.DispositionExForTest = old;
+                        try { if (!SafeDelete.Delete(ro) || File.Exists(ro)) return (old ? "old Windows: " : "") + "a plain read-only file wasn't deleted"; }
+                        finally { SafeDelete.DispositionExForTest = false; }
+                    }
+                }
+                finally { foreach (var f in Directory.GetFiles(d)) try { File.SetAttributes(f, FileAttributes.Normal); } catch { } try { Directory.Delete(d, true); } catch { } }
+                return null;
+            });
+
             Fuzz(R, check);
         }
 

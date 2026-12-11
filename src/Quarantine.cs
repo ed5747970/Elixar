@@ -298,6 +298,10 @@ namespace CDriveCleaner
         public static int Restore(UndoBatch b, Action<string> log)
         {
             int ok = 0;
+            // what's put back comes only from inside this batch's own folder: a stored name is a plain name (it's made by MoveIn as
+            // "<n>-<name>"), never a path or ".."
+            int odd = b.Items.RemoveAll(it => !it[0].StartsWith("reg:") && !PlainStored(it[0]));
+            if (odd > 0 && log != null) log("  " + odd + " entries in this Undo's list aren't plain names and were left out.");
             if (b.Kind == "startup")
             {
                 foreach (var it in b.Items)
@@ -374,6 +378,12 @@ namespace CDriveCleaner
                                 "", ok + " of " + b.Items.Count + " put back", "", ok < b.Items.Count); } catch { }
             if (ok == b.Items.Count) Delete(b, false);
             return ok;
+        }
+
+        public static bool PlainStored(string name)
+        {
+            return !string.IsNullOrEmpty(name) && name.Length <= 255 && name != "." && name != ".." && name.IndexOfAny(new[] { '\\', '/', ':' }) < 0
+                   && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && name.Trim() == name;
         }
 
         // somewhere Elixar is allowed to put things back: a plain local path, not a Windows folder, no links on the way
