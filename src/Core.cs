@@ -50,6 +50,8 @@ namespace CDriveCleaner
 
     public class CleanItem
     {
+        // the folders or files this item works in, for "Show files" (null: the Where folder, if it is one)
+        public Func<System.Collections.Generic.IEnumerable<string>> Paths;
         public string Name;
         public Tier Tier;
         public bool DefaultOn;

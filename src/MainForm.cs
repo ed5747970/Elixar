@@ -57,7 +57,7 @@ namespace CDriveCleaner
         ListView list;
         Label lblTop, lblInfo;
         CheckBox chkRestore;
-        Button btnMeasure, btnSafe, btnNone, btnScan, btnClean, btnPlan;
+        Button btnMeasure, btnSafe, btnNone, btnScan, btnClean, btnPlan, btnFiles;
         ProgressBar progress;
         TextBox logBox;
 
@@ -171,6 +171,7 @@ namespace CDriveCleaner
 
             lblInfo = new Label { Dock = DockStyle.Fill, Text = "Click an item to see what it removes." };
 
+
             chkRestore = new CheckBox { AutoSize = true, Checked = !LinuxUi, Visible = !LinuxUi, Text = "Create a restore point first (recommended)", Margin = new Padding(S(2), S(2), 0, S(4)) };
 
             var btnRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1, Margin = new Padding(0) };
@@ -187,7 +188,14 @@ namespace CDriveCleaner
             btnPlan.Click += (o, e) => OnPlan();
             var btnKeep = MakeButton("Cookies to keep...");
             btnKeep.Click += (o, e) => ShowCookieKeep();
-            flow.Controls.AddRange(new Control[] { btnPlan, btnMeasure, btnSafe, btnNone, btnScan, btnCleanApps, btnKeep });
+            btnFiles = MakeButton("Show files...");
+            btnFiles.Enabled = false;
+            btnFiles.Click += (o, e) =>
+            {
+                if (list.SelectedItems.Count == 0) return;
+                using (var f = new FilesViewForm((CleanItem)list.SelectedItems[0].Tag, Font, Icon)) { f.Shown += (o2, e2) => { Theme.Apply(f); Lang.Apply(f); }; f.ShowDialog(this); }
+            };
+            flow.Controls.AddRange(new Control[] { btnPlan, btnMeasure, btnSafe, btnNone, btnScan, btnCleanApps, btnKeep, btnFiles });
             if (LinuxUi) { btnPlan.Visible = false; btnCleanApps.Visible = false; btnKeep.Visible = false; }   // the Dashboard's "Free ... safely" does this on Linux; apps are removed with the App Center
             btnClean = MakeButton("Clean selected");
             btnClean.Font = new Font("Segoe UI Semibold", 9.5f);
@@ -366,6 +374,8 @@ namespace CDriveCleaner
                     var it = (CleanItem)list.SelectedItems[0].Tag;
                     lblInfo.Text = Lang.T(it.Name) + ": " + Lang.T(it.Info);
                 }
+                // only where there are files to show (not for settings-like items)
+                btnFiles.Enabled = list.SelectedItems.Count > 0 && (((CleanItem)list.SelectedItems[0].Tag).Paths != null || FilesView.PathsOf((CleanItem)list.SelectedItems[0].Tag).Count > 0);
             };
             btnMeasure.Click += (o, e) => StartMeasure(null);
             btnSafe.Click += (o, e) => { foreach (ListViewItem r in list.Items) { var it = (CleanItem)r.Tag; r.Checked = it.Tier == Tier.Safe && !it.SizeUnknown; } };

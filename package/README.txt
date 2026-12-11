@@ -1,4 +1,4 @@
-ELIXAR  (version 1.2.78)
+ELIXAR  (version 1.2.79)
 The cure for a cluttered PC
 Made by Elisar
 =======================
@@ -111,7 +111,7 @@ NEW IN 1.2.73
   letters are shown as [?]; a crafted startup or menu entry can't hide
   the others; the scheduled clean's log and the sites you stay signed in
   to are readable by administrators only.
-- The full list is in the User Guide's version history (1.2.66 to 1.2.78).
+- The full list is in the User Guide's version history (1.2.66 to 1.2.79).
 
 NEW IN 1.2.65
 - PC health: Ignore now sticks for an app whose name has a symbol in it

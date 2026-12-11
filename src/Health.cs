@@ -15,7 +15,7 @@ using System.Text.RegularExpressions;
 namespace CDriveCleaner
 {
     public enum HLevel { Ok, Info, Warn, Bad }
-    public enum HAct { None, RepairWindows, UpdateApps, Restart, Drivers, Startup, Memory, PowerBalanced, RestorePoint, SystemProtection, Backup, BitLocker, Defender, Firewall, Uac, DiskHealth, CheckFix, Growing, SystemSpace, Battery, SecurityCheck, ElixarBackup }
+    public enum HAct { None, RepairWindows, UpdateApps, Restart, Drivers, Startup, Memory, PowerBalanced, RestorePoint, SystemProtection, Backup, BitLocker, Defender, Firewall, Uac, DiskHealth, CheckFix, Growing, SystemSpace, Battery, SecurityCheck, ElixarBackup, WindowsUpdate, RecallSettings }
 
     public class HFind
     {
@@ -48,6 +48,8 @@ namespace CDriveCleaner
         // space and drives
         public long Free = -1, Total; public int FastFolders, UnusualFolders; public HealthLevel Disk = HealthLevel.Unknown;
         public long SearchIndex = -1;   // Windows Search's index, bytes (-1 unknown)
+        public long PermissionsLog = -1, Recall = -1;   // 2026: Windows' permissions-log bug, Recall snapshots (bytes, -1 unknown)
+        public bool PermissionsFix;
         public BatteryInfo Battery;     // null: no battery (or unknown)
         public int AutostartsBad = -1;  // tasks and services apps added that look like unwanted software (-1 unknown)
         public bool GrowthCheckStuck;   // the daily growing-folders reading ran out of time 2 days in a row
@@ -449,6 +451,15 @@ namespace CDriveCleaner
                                     Title = H("The growing-folders check can't finish", "בדיקת התיקיות שגדלות לא מצליחה להסתיים"),
                                     Detail = H("It ran out of time 2 days in a row, so a folder that fills C: could be missed in that place. The other places are still checked.",
                                                "נגמר לה הזמן יומיים ברציפות, אז תיקייה שממלאת את C: עלולה להתפספס במקום הזה. שאר המקומות עדיין נבדקים.") });
+                if (PermissionsLogBug.Worth(f.PermissionsLog))
+                    add(new HFind { Area = "Space", Key = "permlog", Level = HLevel.Warn, Penalty = f.PermissionsFix ? 5 : 15, Act = f.PermissionsFix ? HAct.None : HAct.WindowsUpdate, Button = f.PermissionsFix ? "" : "Open Windows Update",
+                                    Title = H("Windows' permissions log takes " + Fs.Fmt(f.PermissionsLog), "יומן ההרשאות של Windows תופס " + Fs.Fmt(f.PermissionsLog)),
+                                    Detail = f.PermissionsFix ? H("A 2026 Windows bug; the fix is installed and Windows shrinks it by itself (within about a month). Don't delete it by hand.", "באג של Windows מ-2026; התיקון מותקן ו-Windows מקטין אותו בעצמו (עד כחודש). אל תמחקו אותו ביד.")
+                                                              : H("A 2026 Windows bug (it's normally a few MB). Install Windows updates: the fix came in June-July 2026. Don't delete it by hand.", "באג של Windows מ-2026 (בדרך כלל כמה MB). התקינו את עדכוני Windows: התיקון הגיע ביוני-יולי 2026. אל תמחקו אותו ביד.") });
+                if (RecallSpace.Worth(f.Recall))
+                    add(new HFind { Area = "Space", Key = "recall", Level = HLevel.Info, Penalty = 0, CanIgnore = true, Tag = "Your decision", Act = HAct.RecallSettings, Button = "Open Recall settings",
+                                    Title = H("Recall's snapshots take " + Fs.Fmt(f.Recall), "התמונות של Recall תופסות " + Fs.Fmt(f.Recall)),
+                                    Detail = H("Windows keeps up to its limit (by default the largest). Choose a smaller limit, or delete snapshots, in Privacy & security > Recall & snapshots.", "Windows שומר עד המגבלה שלו (כברירת מחדל הגדולה ביותר). בחרו מגבלה קטנה יותר, או מחקו תמונות, בפרטיות ואבטחה > Recall ותמונות.") });
                 if (CDriveCleaner.SearchIndex.Worth(f.SearchIndex))
                     add(new HFind { Area = "Space", Key = "searchindex", Level = HLevel.Warn, Penalty = 10, Act = HAct.SystemSpace, Button = "Show me",
                                     Title = H("Windows Search's index takes " + Fs.Fmt(f.SearchIndex), "אינדקס החיפוש של Windows תופס " + Fs.Fmt(f.SearchIndex)),
@@ -570,6 +581,8 @@ namespace CDriveCleaner
             Action<string> say = s => { if (status != null) status(s); };
             try { f.Free = Sys.Free(); f.Total = Sys.Total(); } catch { }
             try { f.SearchIndex = CDriveCleaner.SearchIndex.Size(); } catch { }
+            try { f.PermissionsLog = PermissionsLogBug.Size(); f.PermissionsFix = PermissionsLogBug.FixInstalled(); } catch { }
+            try { f.Recall = RecallSpace.Size(); } catch { }
             try { f.Battery = CDriveCleaner.Battery.Read(); f.BatteryHistory = CDriveCleaner.Battery.History(); } catch { }
             try { f.AutostartsBad = Autostarts.Suspicious(Autostarts.Read(true, true)); } catch { }
             if (!Win.IsWindows) return f;
@@ -705,6 +718,8 @@ namespace CDriveCleaner
             { HAct.SystemProtection, new[] { "SystemPropertiesProtection.exe", "" } },
             { HAct.Memory, new[] { "taskmgr.exe", "" } },
             { HAct.Restart, new[] { "ms-settings:windowsupdate", "" } },
+            { HAct.WindowsUpdate, new[] { "ms-settings:windowsupdate", "" } },
+            { HAct.RecallSettings, new[] { "ms-settings:privacy", "" } },   // no published link to the Recall page itself
         };
         public static string Open(HAct a)
         {

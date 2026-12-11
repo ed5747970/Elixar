@@ -2084,6 +2084,42 @@ HE.setdefault('iPhone and iPad update files', 'קובצי עדכון של iPhone
 HE.setdefault('System updates iTunes or Apple Devices downloaded for an iPhone or iPad (5-8 GB each). Your backups and music are not touched; an update is downloaded again when needed.', 'עדכוני מערכת ש-iTunes או Apple Devices הורידו ל-iPhone או ל-iPad \u200f(5-8 GB כל אחד). הגיבויים והמוזיקה שלכם לא נוגעים; עדכון יורד שוב כשצריך.')
 HE.setdefault('Java cache', 'מטמון Java')
 HE.setdefault('Copies of Java programs and applets downloaded from websites. Java downloads them again when needed.', 'עותקים של תוכניות ויישומונים של Java שהורדו מאתרים. Java מוריד אותם שוב כשצריך.')
+HE.setdefault("Restore points let you undo system changes. Windows deletes the oldest ones automatically to stay under the limit you set here. Since mid-2026 this also holds Windows 11's Point-in-time restore (on by itself on drives of 200 GB or more: a full copy each day, kept 72 hours, up to 2% of the drive; it rolls back your own files too). Its own limit is in its settings.", 'נקודות שחזור מאפשרות לבטל שינויים במערכת. Windows מוחק את הישנות ביותר בעצמו כדי להישאר מתחת למגבלה שקובעים כאן. מאמצע 2026 כאן נשמר גם השחזור לנקודת זמן של Windows 11 (מופעל בעצמו בכוננים של 200 GB ומעלה: עותק מלא בכל יום, נשמר 72 שעות, עד 2% מהכונן; הוא מחזיר לאחור גם את הקבצים שלכם). למגבלה שלו יש הגדרה משלו.')
+HE.setdefault('Point-in-time restore settings', 'הגדרות שחזור לנקודת זמן')
+HE.setdefault('Recall snapshots', 'התמונות של Recall')
+HE.setdefault('On Copilot+ PCs, Recall saves pictures of your screen. By default Windows lets them grow to its largest limit (up to 150 GB on a 1 TB drive). They are encrypted and only Windows can remove them: limit or delete them in Settings > Privacy & security > Recall & snapshots (it asks for Windows Hello).', 'במחשבי Copilot+\u200f, Recall שומר תמונות של המסך. כברירת מחדל Windows נותן להן לגדול עד המגבלה הגדולה ביותר (עד 150 GB בכונן של 1 TB). הן מוצפנות ורק Windows יכול להסיר אותן: הגבילו או מחקו אותן בהגדרות > פרטיות ואבטחה > Recall ותמונות (נדרש Windows Hello).')
+HE.setdefault('Open Recall settings', 'פתיחת הגדרות Recall')
+HE.setdefault('Windows permissions log', 'יומן ההרשאות של Windows')
+HE.setdefault("A 2026 Windows bug made the camera/microphone/location permissions log grow from a few MB to tens or hundreds of GB. Windows' update fixes it; deleting it by hand can break those permissions, so Elixar only checks it.", 'באג של Windows מ-2026 גרם ליומן ההרשאות של המצלמה/המיקרופון/המיקום לגדול מכמה MB לעשרות או מאות GB. העדכון של Windows מתקן את זה; מחיקה ביד עלולה לשבור את ההרשאות האלה, אז Elixar רק בודק אותו.')
+HE.setdefault('Open Windows Update', 'פתיחת Windows Update')
+HE.setdefault('Local AI models', 'מודלים מקומיים של AI')
+HE.setdefault('Ollama, LM Studio and Hugging Face keep every model you downloaded (often 5-40 GB each), and the same model is often downloaded by more than one of them. A removed model goes to Undo on its own drive and is downloaded again in its tool when needed. Close the tool first.', 'Ollama\u200f, LM Studio ו-Hugging Face שומרים כל מודל שהורדתם (לרוב 5-40 GB כל אחד), ולעיתים קרובות אותו מודל הורד ביותר מאחד מהם. מודל שהוסר עובר לביטול בכונן שלו ויורד שוב בכלי שלו כשצריך. סגרו קודם את הכלי.')
+HE.setdefault('Choose what to remove...', 'בחירה מה להסיר...')
+HE.setdefault('Model', 'מודל')
+HE.setdefault('Tool', 'כלי')
+HE.setdefault('Frees', 'משחרר')
+HE.setdefault('Downloaded', 'הורד')
+HE.setdefault('Note', 'הערה')
+HE.setdefault('Move ticked to Undo', 'העברת המסומנים לביטול')
+HE.setdefault('Looking for models...', 'מחפש מודלים...')
+HE.setdefault('Show files...', 'הצגת הקבצים...')
+HE.setdefault('File', 'קובץ')
+HE.setdefault('Changed', 'שונה')
+HE.setdefault('Folder', 'תיקייה')
+HE.setdefault('Show in folder', 'הצגה בתיקייה')
+HE.setdefault('Looking...', 'מחפש...')
+HE.setdefault('Find:', 'חיפוש:')
+HE.setdefault("AI code editors' caches (Cursor, Windsurf, Trae, Kiro)", 'המטמון של עורכי קוד AI \u200f(Cursor, Windsurf, Trae, Kiro)')
+HE.setdefault('Caches, downloaded updates and logs of AI code editors built on VS Code. Settings, extensions, chats and open folders are kept. The editor must be closed.', 'מטמון, עדכונים שהורדו ויומנים של עורכי קוד AI שבנויים על VS Code. ההגדרות, התוספים, השיחות והתיקיות הפתוחות נשמרים. העורך חייב להיות סגור.')
+HE.setdefault("Windows' camera/microphone/location permissions log. Huge only because of a 2026 Windows bug: install Windows updates. Never delete it by hand.", 'יומן ההרשאות של Windows למצלמה/מיקרופון/מיקום. ענק רק בגלל באג של Windows מ-2026: התקינו את עדכוני Windows. לעולם אל תמחקו אותו ביד.')
+HE.setdefault("Recall's snapshots (encrypted). Limit or delete them in Settings > Privacy & security > Recall & snapshots.", 'התמונות של Recall (מוצפנות). הגבילו או מחקו אותן בהגדרות > פרטיות ואבטחה > Recall ותמונות.')
+HE.setdefault('Restore points (System Restore and Point-in-time restore). Limit them in Tools > System space.', 'נקודות שחזור (שחזור מערכת ושחזור לנקודת זמן). הגבילו אותן בכלים > שטח מערכת.')
+HE.setdefault('An Ollama AI model. Remove it in Tools > System space > Local AI models (or with "ollama rm").', 'מודל AI של Ollama. הסירו אותו בכלים > שטח מערכת > מודלים מקומיים של AI (או עם "ollama rm").')
+HE.setdefault('An LM Studio AI model. Remove it in Tools > System space > Local AI models, or in LM Studio.', 'מודל AI של LM Studio. הסירו אותו בכלים > שטח מערכת > מודלים מקומיים של AI, או ב-LM Studio.')
+HE.setdefault('A Hugging Face model download. Remove it in Tools > System space > Local AI models.', 'מודל שהורד מ-Hugging Face. הסירו אותו בכלים > שטח מערכת > מודלים מקומיים של AI.')
+HE.setdefault('  Opened Settings > System > Recovery: Point-in-time restore is there.', '  נפתחו הגדרות > מערכת > שחזור: שם נמצא השחזור לנקודת זמן.')
+HE.setdefault('  Opened Settings > Privacy & security: choose Recall & snapshots.', '  נפתחו הגדרות > פרטיות ואבטחה: בחרו Recall ותמונות.')
+HE.setdefault('Open Recall settings', 'פתיחת הגדרות Recall')
 import json,sys
 def cs(s): return '"' + s.replace('\\','\\\\').replace('"','\\"').replace('\n','\\n') + '"'
 out=['// Hebrew texts. Generated from guide/he.py; anything missing stays in English.','using System;','using System.Collections.Generic;','using System.Linq;','namespace CDriveCleaner','{','    public static partial class Lang','    {','        static Dictionary<string, string> BuildHebrew()','        {','            var d = new Dictionary<string, string>();']
@@ -2288,6 +2324,8 @@ out += ['            // texts with numbers in them',
  '            Pat(@"Delete for good what has been in your Recycle Bin for more than (\\d+) days\\?", m => "למחוק לצמיתות את מה שנמצא בסל המיחזור שלך יותר מ-" + m.Groups[1].Value + " ימים?");',
  '            Pat(@"Recycle Bin: (\\d+) old items removed \\((.+)\\)\\.", m => "סל המיחזור: הוסרו " + m.Groups[1].Value + " פריטים ישנים (" + m.Groups[2].Value + ").");',
  '            Pat(@"Nothing in Undo\\. Files you remove are kept here for (\\d+) days, Caution items and drivers for (\\d+) days\\.", m => "אין כלום בביטול. קבצים שהסרת נשמרים כאן " + m.Groups[1].Value + " ימים, פריטי זהירות ומנהלי התקן " + m.Groups[2].Value + " ימים.");',
+ '            Pat(@"Nothing in Undo matches ""(.*)""\\.", m => "אין בביטול שום דבר שמתאים ל-\\"" + m.Groups[1].Value + "\\".");',
+ '            Pat(@"(\\d+) of (\\d+) match ""(.*)"" \\(by name or by a file in them\\)\\. Select one to restore it\\.", m => m.Groups[1].Value + " מתוך " + m.Groups[2].Value + " מתאימים ל-\\"" + m.Groups[3].Value + "\\" (לפי השם או לפי קובץ שבהם). בחרו אחד כדי לשחזר אותו.");',
  '            Pat(@"(\\d+) items?, (.+) in total\\. Each is deleted for good when its time runs out \\(see the last columns\\)\\. Select one to restore it\\.", m => m.Groups[1].Value + " פריטים, " + m.Groups[2].Value + " בסך הכול. כל אחד נמחק לצמיתות כשהזמן שלו נגמר (ראו בעמודות האחרונות). בחרו אחד כדי לשחזר אותו.");',
  '            Pat(@"Old trash \\((\\d+)\\+ days\\) and a clean when C: is low", m => "אשפה ישנה (" + m.Groups[1].Value + "+ ימים) וניקוי כש-C: מתמלא");',
  '            Pat(@"Recycle Bin items over (\\d+) days old, and a clean when C: is low", m => "פריטים בסל המיחזור מעל " + m.Groups[1].Value + " ימים, וניקוי כש-C: מתמלא");',

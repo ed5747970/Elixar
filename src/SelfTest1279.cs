@@ -1,0 +1,338 @@
+// Self-test for 1.2.79: Windows 11's new space hogs (Recall, Point-in-time restore, the permissions-log bug), local AI
+// models, "Show files", Undo search, AI code editors' caches - and fuzzing: every parser of text from outside Elixar gets
+// thousands of broken, crafted and random inputs and must neither crash nor stall.
+
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+
+namespace CDriveCleaner
+{
+    public static class SelfTest1279
+    {
+        static void Run(Action<bool, string> check, string name, Func<string> test)
+        {
+            string why;
+            try { why = test(); }
+            catch (Exception ex)
+            {
+                var at = (ex.StackTrace ?? "").Split('\n').Select(l => l.Trim()).Where(l => l.Contains("CDriveCleaner.")).Take(4);
+                why = "ERROR " + ex.GetType().Name + ": " + ex.Message + " @ " + string.Join(" < ", at);
+            }
+            check(why == null, name + (why == null ? "" : "  (" + why + ")"));
+        }
+
+        static readonly DateTime Now = new DateTime(2026, 12, 11, 10, 0, 0);
+
+        public static void All(string root, Action<bool, string> check)
+        {
+            string R = Path.Combine(root, "t1279"); Directory.CreateDirectory(R);
+
+            Run(check, "Windows' permissions-log bug: a huge log is found, the advice depends on whether Windows' fix is installed, and it is never deleted", () =>
+            {
+                PermissionsLogBug.SizeOverride = () => 66L << 30;
+                try
+                {
+                    PermissionsLogBug.BuildOverride = () => new[] { 26100, 8000 };
+                    if (PermissionsLogBug.FixInstalled()) return "26100.8000 has no fix";
+                    if (!PermissionsLogBug.Describe(66L << 30).Contains("Install Windows updates")) return "advice without the fix: " + PermissionsLogBug.Describe(66L << 30);
+                    var rep = Health.Evaluate(new HealthFacts { Free = 100L << 30, Total = 500L << 30, PermissionsLog = 66L << 30, PermissionsFix = false }, Now, null);
+                    var f = rep.Items.FirstOrDefault(i => i.Key == "permlog");
+                    if (f == null || f.Act != HAct.WindowsUpdate || f.Level != HLevel.Warn) return "health finding without the fix";
+                    foreach (var b in new[] { new[] { 26100, 8737 }, new[] { 26200, 9100 }, new[] { 26300, 1 } })
+                    {
+                        var bb = b; PermissionsLogBug.BuildOverride = () => bb;
+                        if (!PermissionsLogBug.FixInstalled()) return b[0] + "." + b[1] + " has the fix";
+                    }
+                    PermissionsLogBug.BuildOverride = () => new[] { 22631, 6000 };
+                    if (PermissionsLogBug.FixInstalled()) return "Windows 11 23H2: the fix isn't known there";
+                    rep = Health.Evaluate(new HealthFacts { Free = 100L << 30, Total = 500L << 30, PermissionsLog = 66L << 30, PermissionsFix = true }, Now, null);
+                    f = rep.Items.FirstOrDefault(i => i.Key == "permlog");
+                    if (f == null || f.Act != HAct.None || !f.Detail.Contains("shrinks it by itself")) return "health finding with the fix";
+                    if (Health.Evaluate(new HealthFacts { Free = 100L << 30, Total = 500L << 30, PermissionsLog = 5L << 20 }, Now, null).Items.Any(i => i.Key == "permlog")) return "a normal log was reported";
+                    if (!PermissionsLogBug.File.EndsWith(Path.Combine("CapabilityAccessManager", "CapabilityAccessManager.db-wal"))) return "path";
+                    // nothing in Elixar can delete it: no Cleaner item points there
+                    if (Catalog.Build().Any(i => (i.Where ?? "").IndexOf("CapabilityAccessManager", StringComparison.OrdinalIgnoreCase) >= 0)) return "a Cleaner item points at it";
+                    if (Win.IsWindows) { PermissionsLogBug.SizeOverride = null; if (PermissionsLogBug.Size() < -1) return "real size"; }
+                    return null;
+                }
+                finally { PermissionsLogBug.SizeOverride = null; PermissionsLogBug.BuildOverride = null; }
+            });
+
+            Run(check, "Recall snapshots: shown when they take over 10 GB (your decision; opens Windows' own settings), never deleted by Elixar; the space map explains Recall, restore points, the log bug and AI models", () =>
+            {
+                var rep = Health.Evaluate(new HealthFacts { Free = 100L << 30, Total = 500L << 30, Recall = 40L << 30 }, Now, null);
+                var f = rep.Items.FirstOrDefault(i => i.Key == "recall");
+                if (f == null || f.Act != HAct.RecallSettings || !f.CanIgnore || f.Penalty != 0) return "Recall finding";
+                if (Health.Evaluate(new HealthFacts { Free = 100L << 30, Total = 500L << 30, Recall = 3L << 30 }, Now, null).Items.Any(i => i.Key == "recall")) return "a small Recall store was reported";
+                if (Catalog.Build().Any(i => (i.Where ?? "").IndexOf("CoreAIPlatform", StringComparison.OrdinalIgnoreCase) >= 0)) return "a Cleaner item points at Recall";
+                RecallSpace.SizeOverride = () => 0;
+                try { if (!RecallSpace.Describe(RecallSpace.Size()).Contains("No Recall")) return "no Recall"; } finally { RecallSpace.SizeOverride = null; }
+                var want = new Dictionary<string, string>
+                {
+                    { @"C:\ProgramData\Microsoft\Windows\CapabilityAccessManager\CapabilityAccessManager.db-wal", "critical" },
+                    { @"C:\Users\dana\AppData\Local\CoreAIPlatform.00\UKP\{A1}\ImageStore\x", "critical" },
+                    { @"C:\System Volume Information\{3808876b-c176-4e48-b7ae-04046e6cc752}", "critical" },
+                    { @"C:\Users\dana\.ollama\models\blobs\sha256-00", "review" },
+                    { @"C:\Users\dana\.lmstudio\models\pub\m\m.gguf", "review" },
+                    { @"C:\Users\dana\.cache\lm-studio\models\pub\m\m.gguf", "review" },
+                    { @"C:\Users\dana\.cache\huggingface\hub\models--a--b\blobs\x", "review" },
+                };
+                foreach (var kv in want)
+                {
+                    string tier, reason; Scanner.Classify(kv.Key, out tier, out reason);
+                    if (tier != kv.Value) return kv.Key + ": " + tier + " (" + reason + ")";
+                }
+                return null;
+            });
+
+            Run(check, "Local AI models: Ollama, LM Studio and Hugging Face models are listed with their sizes, the same model in two tools is spotted, and a crafted Ollama file can't point outside its folder", () =>
+            {
+                string home = Fake(R, "ai-home");
+                AiModels.HomeOverride = () => home; AiModels.EnvOverride = n => null; AiModels.TwinMin = 1000;
+                try
+                {
+                    var l = AiModels.All();
+                    var ol = l.Where(m => m.Tool == "Ollama").ToList();
+                    if (ol.Count != 3) return "Ollama models: " + string.Join(", ", ol.Select(m => m.Name));
+                    var a = ol.FirstOrDefault(m => m.Name == "llama3:latest"); var b = ol.FirstOrDefault(m => m.Name == "llama3:8b"); var evil = ol.FirstOrDefault(m => m.Name == "evil:latest");
+                    if (a == null || b == null || evil == null) return "names: " + string.Join(", ", ol.Select(m => m.Name));
+                    if (a.Bytes != 5000 + 300 || b.Bytes != 7000 + 300) return "sizes " + a.Bytes + " " + b.Bytes;
+                    if (a.OwnBytes != 5000 || b.OwnBytes != 7000) return "what removing frees: " + a.OwnBytes + " " + b.OwnBytes;
+                    // the crafted one: its "../" and odd fingerprints were never turned into paths
+                    if (evil.Blobs.Count != 0 || evil.Bytes != 0) return "a crafted fingerprint was followed: " + string.Join(", ", evil.Blobs);
+                    var lm = l.FirstOrDefault(m => m.Tool == "LM Studio"); var hf = l.FirstOrDefault(m => m.Tool == "Hugging Face");
+                    if (lm == null || lm.Name != "pub/model-x" || lm.Bytes < 5000) return "LM Studio: " + (lm == null ? "none" : lm.Name + " " + lm.Bytes);
+                    if (hf == null || hf.Name != "org/name" || hf.Bytes < 4000) return "Hugging Face: " + (hf == null ? "none" : hf.Name);
+                    if (!lm.SameAs.Contains("llama3:latest") || !a.SameAs.Contains("model-x")) return "the same model in two tools: " + lm.SameAs + " | " + a.SameAs;
+                    if (AiModels.BlobName("sha256:" + new string('a', 64)) != "sha256-" + new string('a', 64)) return "a real fingerprint";
+                    foreach (var bad in new[] { "sha256:../../../windows/system32/x", "sha256:" + new string('a', 63), "sha256:" + new string('A', 64), "sha512:" + new string('a', 64), "sha256:" + new string('a', 64) + "\\..", null, "" })
+                        if (AiModels.BlobName(bad) != null) return "a crafted fingerprint became a file name: " + bad;
+                    return null;
+                }
+                finally { AiModels.HomeOverride = null; AiModels.EnvOverride = null; AiModels.TwinMin = 100L << 20; }
+            });
+
+            Run(check, "Local AI models, removing: an Ollama model's own files go to Undo and a file another model still uses stays; an LM Studio model folder goes to Undo and comes back; a model outside the tools' folders is refused", () =>
+            {
+                string home = Fake(R, "ai-home-2");
+                string undo = Path.Combine(R, "ai-undo"); if (Directory.Exists(undo)) Directory.Delete(undo, true); Directory.CreateDirectory(undo);
+                AiModels.HomeOverride = () => home; AiModels.EnvOverride = n => null; Quarantine.OverrideRoot = undo;
+                try
+                {
+                    var a = AiModels.Ollama().First(m => m.Name == "llama3:latest");
+                    string own = a.Blobs.First(x => new FileInfo(x).Length == 5000), shared = a.Blobs.First(x => new FileInfo(x).Length == 300);
+                    long moved = AiModels.Remove(a, null);
+                    if (File.Exists(a.Manifest) || File.Exists(own)) return "the model is still there";
+                    if (!File.Exists(shared)) return "a file the other model uses was removed";
+                    if (moved < 5000) return "moved " + moved;
+                    if (!AiModels.Ollama().Any(m => m.Name == "llama3:8b")) return "the other model is gone";
+                    var lm = AiModels.LmStudio().First();
+                    AiModels.Remove(lm, null);
+                    if (Directory.Exists(lm.Folder)) return "LM Studio model still there";
+                    var batch = Quarantine.List().FirstOrDefault(x => x.Kind == "ai-model" && x.Label.Contains("model-x"));
+                    if (batch == null) return "not in Undo";
+                    Quarantine.Restore(batch, null);
+                    if (!Directory.Exists(lm.Folder)) return "Undo didn't bring it back";
+                    // a made-up model somewhere else: refused
+                    string outside = Path.Combine(R, "not-a-model"); Directory.CreateDirectory(outside); File.WriteAllText(Path.Combine(outside, "keep.txt"), "x");
+                    foreach (var fake in new[] { new AiModel { Tool = "LM Studio", Name = "x", Folder = outside }, new AiModel { Tool = "Hugging Face", Name = "x", Folder = outside },
+                                                 new AiModel { Tool = "Ollama", Name = "x", Manifest = Path.Combine(outside, "keep.txt") } })
+                    {
+                        try { AiModels.Remove(fake, null); return "a " + fake.Tool + " model outside its folder was removed"; } catch (IOException) { }
+                    }
+                    if (!File.Exists(Path.Combine(outside, "keep.txt"))) return "the outside file is gone";
+                    return null;
+                }
+                finally { AiModels.HomeOverride = null; AiModels.EnvOverride = null; Quarantine.OverrideRoot = null; }
+            });
+
+            Run(check, "Local AI models, Windows: a model folder that is a link, or a custom models folder that leads into Windows, is never listed or removed", () =>
+            {
+                if (!Win.IsWindows) return null;
+                string home = Fake(R, "ai-home-3");
+                string victim = Path.Combine(R, "ai-victim"); Directory.CreateDirectory(Path.Combine(victim, "inner")); File.WriteAllText(Path.Combine(victim, "inner", "w.gguf"), new string('v', 9000));
+                string link = Path.Combine(home, ".lmstudio", "models", "pub", "linked");
+                Sys.Run("cmd.exe", "/c mklink /J \"" + link + "\" \"" + victim + "\"", 15000);
+                if (!Directory.Exists(link)) return null;
+                AiModels.HomeOverride = () => home;
+                AiModels.EnvOverride = n => n == "OLLAMA_MODELS" ? Environment.GetFolderPath(Environment.SpecialFolder.Windows) : null;
+                try
+                {
+                    if (AiModels.LmStudio().Any(m => m.Name.Contains("linked"))) return "a linked model folder was listed";
+                    if (AiModels.OllamaRoot() != Path.Combine(home, ".ollama", "models")) return "a models folder in Windows was used: " + AiModels.OllamaRoot();
+                    try { AiModels.Remove(new AiModel { Tool = "LM Studio", Name = "x", Folder = link }, null); return "removed through a link"; } catch (IOException) { }
+                    if (!File.Exists(Path.Combine(victim, "inner", "w.gguf"))) return "the folder behind the link was touched";
+                    return null;
+                }
+                finally { AiModels.HomeOverride = null; AiModels.EnvOverride = null; try { Directory.Delete(link, false); } catch { } }
+            });
+
+            Run(check, "Show files: an item lists its biggest files (from its own list or its Where folder), read only, links never followed, at most 500", () =>
+            {
+                string d = Path.Combine(R, "show"); if (Directory.Exists(d)) Directory.Delete(d, true);
+                Directory.CreateDirectory(Path.Combine(d, "sub"));
+                for (int i = 0; i < 600; i++) File.WriteAllBytes(Path.Combine(d, i % 2 == 0 ? "sub" : "", "f" + i + ".tmp"), new byte[i]);
+                var it = new CleanItem { Name = "x", Where = d };
+                var p = FilesView.PathsOf(it);
+                if (p.Count != 1 || p[0] != d) return "Where folder: " + string.Join(", ", p);
+                int looked; var l = FilesView.Biggest(p, out looked);
+                if (looked != 600 || l.Count != 500 || l[0].Size != 599) return "biggest: " + looked + " " + l.Count + " " + (l.Count > 0 ? l[0].Size : -1);
+                if (File.ReadAllBytes(Path.Combine(d, "sub", "f598.tmp")).Length != 598) return "a file was changed";
+                var it2 = new CleanItem { Name = "y", Where = "Browser profiles", Paths = () => new[] { Path.Combine(d, "f1.tmp"), Path.Combine(d, "nope") } };
+                if (FilesView.PathsOf(it2).Count != 2 || FilesView.Biggest(FilesView.PathsOf(it2), out looked).Count != 1) return "own list";
+                if (FilesView.PathsOf(new CleanItem { Name = "z", Where = "Browser profiles" }).Count != 0) return "a Where that isn't a folder";
+                // every Cleaner item's list can be read without an error
+                bool was = Catalog.WindowsOnLinux; Catalog.WindowsOnLinux = true;
+                try { foreach (var c in Catalog.Build().Where(c => c.Paths != null)) { try { c.Paths().Take(5).ToList(); } catch (Exception ex) { return c.Name + ": " + ex.Message; } } }
+                finally { Catalog.WindowsOnLinux = was; }
+                if (Win.IsWindows)
+                {
+                    string victim = Path.Combine(R, "show-victim"); Directory.CreateDirectory(victim); File.WriteAllBytes(Path.Combine(victim, "secret.bin"), new byte[9999]);
+                    Sys.Run("cmd.exe", "/c mklink /J \"" + Path.Combine(d, "lnk") + "\" \"" + victim + "\"", 15000);
+                    if (FilesView.Biggest(new[] { d }, out looked).Any(e => e.Path.Contains("secret"))) return "followed a link";
+                }
+                return null;
+            });
+
+            Run(check, "Undo: Find matches what was removed or any file in it (any letter case); AI code editors' caches are a Safe, per-account item that waits for the editor to close", () =>
+            {
+                var b = new UndoBatch { Label = "Old installers", Items = new List<string[]> { new[] { "1-x", @"C:\Users\dana\Downloads\Report-2026.pdf", "10" } } };
+                if (!Quarantine.Matches(b, "") || !Quarantine.Matches(b, "installers") || !Quarantine.Matches(b, "report-2026") || Quarantine.Matches(b, "vacation")) return "matches";
+                var ed = Caches.Items().FirstOrDefault(i => i.Name.StartsWith("AI code editors' caches"));
+                if (ed == null || ed.Tier != Tier.Safe || !ed.PerAccount || !ed.Procs.Contains("Cursor") || ed.Paths == null) return "AI editors item";
+                if (ed.DefaultOn) return "the weekly clean set must stay the same";
+                return null;
+            });
+
+            Fuzz(R, check);
+        }
+
+        // a home folder with Ollama (two models sharing a file, one crafted), LM Studio and Hugging Face models
+        static string Fake(string R, string name)
+        {
+            string home = Path.Combine(R, name); if (Directory.Exists(home)) Directory.Delete(home, true);
+            string om = Path.Combine(home, ".ollama", "models"), blobs = Path.Combine(om, "blobs");
+            Directory.CreateDirectory(blobs);
+            Func<char, string> dg = c => new string(c, 64);
+            File.WriteAllText(Path.Combine(blobs, "sha256-" + dg('a')), new string('a', 5000));   // llama3:latest's own (same size as the LM Studio model)
+            File.WriteAllText(Path.Combine(blobs, "sha256-" + dg('b')), new string('b', 7000));   // llama3:8b's own
+            File.WriteAllText(Path.Combine(blobs, "sha256-" + dg('c')), new string('c', 300));    // shared
+            Action<string, string> man = (rel, json) => { string f = Path.Combine(om, "manifests", rel); Directory.CreateDirectory(Path.GetDirectoryName(f)); File.WriteAllText(f, json); };
+            man(Path.Combine("registry.ollama.ai", "library", "llama3", "latest"), "{\"layers\":[{\"digest\":\"sha256:" + dg('a') + "\"}],\"config\":{\"digest\":\"sha256:" + dg('c') + "\"}}");
+            man(Path.Combine("registry.ollama.ai", "library", "llama3", "8b"), "{\"layers\":[{\"digest\":\"sha256:" + dg('b') + "\"},{\"digest\":\"sha256:" + dg('c') + "\"}]}");
+            man(Path.Combine("registry.ollama.ai", "library", "evil", "latest"), "{\"layers\":[{\"digest\":\"sha256:../../../../outside\"},{\"digest\":\"sha256:" + dg('d') + "/../x\"},{\"digest\":\"sha256:" + dg('e') + "\"}]}");
+            string lm = Path.Combine(home, ".lmstudio", "models", "pub", "model-x"); Directory.CreateDirectory(lm);
+            File.WriteAllText(Path.Combine(lm, "model-x.Q4.gguf"), new string('m', 5000));
+            string hf = Path.Combine(home, ".cache", "huggingface", "hub", "models--org--name", "blobs"); Directory.CreateDirectory(hf);
+            File.WriteAllText(Path.Combine(hf, "abc"), new string('h', 4000));
+            Directory.CreateDirectory(Path.Combine(home, ".cache", "huggingface", "hub", ".locks"));
+            return home;
+        }
+
+        // ---------------- fuzzing ----------------
+        // Each parser of outside text gets real-looking inputs broken in random ways (cut, doubled, nasty characters added,
+        // made huge). None may throw, and none may take more than 2 seconds for one input. The seed is printed, so a failure
+        // can be repeated.
+        static readonly string Nasty = "\"'\\/{}[]()<>|*?:;,=%$#@!~`^&\u0000\u202E\u200F\u2028\r\n\t  ..\u00A0é中\uFFFD";
+        static string Mutate(Random r, string s)
+        {
+            var sb = new StringBuilder(s);
+            int ops = r.Next(1, 6);
+            for (int k = 0; k < ops; k++)
+            {
+                int at = sb.Length == 0 ? 0 : r.Next(sb.Length + 1);
+                switch (r.Next(7))
+                {
+                    case 0: sb.Insert(at, Nasty[r.Next(Nasty.Length)]); break;
+                    case 1: if (sb.Length > 0) sb.Remove(Math.Min(at, sb.Length - 1), Math.Min(sb.Length - Math.Min(at, sb.Length - 1), r.Next(1, 20))); break;
+                    case 2: if (sb.Length > 0 && at < sb.Length) sb.Insert(at, sb.ToString(at, Math.Min(sb.Length - at, r.Next(1, 40)))); break;
+                    case 3: sb.Insert(at, new string(Nasty[r.Next(Nasty.Length)], r.Next(1, r.Next(10) == 0 ? 20000 : 50))); break;
+                    case 4: if (sb.Length > 0) sb.Length = r.Next(sb.Length); break;
+                    case 5: { var b = new char[r.Next(1, 30)]; for (int i = 0; i < b.Length; i++) b[i] = (char)r.Next(1, 0x3000); sb.Insert(at, b); break; }
+                    case 6: if (r.Next(20) == 0) { string x = sb.ToString(); for (int i = 0; i < 6 && sb.Length < 200000; i++) sb.Append(x); } break;
+                }
+            }
+            return sb.ToString();
+        }
+
+        static void Fuzz(string R, Action<bool, string> check)
+        {
+            int seed = Environment.TickCount & 0x7fffffff;
+            int rounds = 400;
+            string bad = null;
+            var seeds = new Dictionary<string, string[]>
+            {
+                { "vdf", new[] { "\"libraryfolders\" { \"0\" { \"path\" \"C:\\\\Steam\" \"apps\" { \"228980\" \"0\" } } }", "\"AppState\" { \"appid\" \"300\" \"name\" \"Game\" \"installdir\" \"Game\" \"SizeOnDisk\" \"123\" }" } },
+                { "cmd", new[] { "\"C:\\Program Files\\App\\unins000.exe\" /S", "MsiExec.exe /X{12345678-1234-1234-1234-123456789012}", "C:\\Users\\a\\AppData\\Local\\x\\Update.exe --uninstall -s", "rundll32.exe shell32.dll,Control_RunDLL" } },
+                { "name", new[] { "7-Zip 23.01 (x64)", "Microsoft Visual C++ 2015-2022 Redistributable (x64) - 14.38.33130", "Zoom Workplace v6.2.0" } },
+                { "phone", new[] { "==T\npackage=com.a.b lastTimeUsed=\"2026-01-01 10:00:00\" totalTimeInForeground=\"+1h\"\npackage=x lastTimeUsed=\"bad\"\n==S\nPackage Names: [\"com.a\",\"com.b\"]\nApp Sizes: [1,2]\nApp Data Sizes: [3,4]\nCache Sizes: [5,6]\n" } },
+                { "err", new[] { "Access denied: 'C:\\Users\\dana\\AppData\\x.tmp' (in use)", "\\\\server\\share\\file; C:\\a\\b, D:\\c", "/home/dana/x" } },
+                { "mail", new[] { "From: Dana <dana.k@example.co.il> to: x+y@a-b.c.d", "a@b" } },
+                { "json", new[] { "{\"Id\":\"abc\",\"Computer\":\"PC1\",\"Free\":1,\"Total\":2,\"Items\":[{\"Name\":\"Temp\",\"Bytes\":5,\"Tier\":\"safe\"}],\"Errors\":[\"x\"]}", "{\"layers\":[{\"digest\":\"sha256:" + new string('a', 64) + "\"}]}" } },
+                { "path", new[] { @"C:\Users\dana\AppData\Local\Temp\x.tmp", @"C:\Windows\System32\drivers\etc\hosts", @"\\?\C:\x\..\y", @"C:\Users\dana\.ollama\models\blobs\sha256-00", "" } },
+                { "digest", new[] { "sha256:" + new string('a', 64), "sha256-" + new string('0', 64) } },
+            };
+            var targets = new List<Tuple<string, string, Action<string>>>
+            {
+                Tuple.Create("Steam files (Vdf)", "vdf", (Action<string>)(s => Games.Vdf(s))),
+                Tuple.Create("Steam game file", "vdf", (Action<string>)(s => Mover.ParseManifest(s, @"C:\Steam"))),
+                Tuple.Create("Steam folder name", "name", (Action<string>)(s => Mover.PlainFolderName(s))),
+                Tuple.Create("uninstall command", "cmd", (Action<string>)(s => { AppsData.ProgramsIn(s); AppsData.RiskyPrograms(s, p => false); })),
+                Tuple.Create("app name", "name", (Action<string>)(s => Leftovers.StripVersion(s))),
+                Tuple.Create("phone app list", "phone", (Action<string>)(s => { List<StorageSplit> sp; Android.ParseApps(s, out sp); })),
+                Tuple.Create("e-mail redaction", "mail", (Action<string>)(s => Redact.Emails(s))),
+                Tuple.Create("plain names", "name", (Action<string>)(s => NameText.Plain(s))),
+                Tuple.Create("space map explanation", "path", (Action<string>)(s => { string t, r; Scanner.Classify(s, out t, out r); })),
+                Tuple.Create("search link", "path", (Action<string>)(s => Explain.SearchUrl(s))),
+                Tuple.Create("startup entry", "cmd", (Action<string>)(s => StartupApps.Judge(new StartupEntry { Name = "x", Command = s }))),
+                Tuple.Create("menu entry", "cmd", (Action<string>)(s => { var e = new MenuEntry { Name = "x", Command = s, Program = s }; ContextMenus.RunsUserFile(e); ContextMenus.Judge(e); })),
+                Tuple.Create("Ollama fingerprint", "digest", (Action<string>)(s => { string b = AiModels.BlobName(s); if (b != null && (b.Length != 71 || b.IndexOfAny(new[] { '\\', '/', '.' }) >= 0)) throw new Exception("made a path: " + b); })),
+                Tuple.Create("fleet status", "json", (Action<string>)(s => { try { Fleet.Parse(s); } catch (ArgumentException) { } catch (InvalidOperationException) { } })),
+#if BUSINESS
+                Tuple.Create("Cure: error text", "err", (Action<string>)(s => CureProtocol.NoPaths(s))),
+                // what the server does with a PC's report: reading may fail (then "Not a report."), cleaning it never may
+                Tuple.Create("Cure: a PC's report", "json", (Action<string>)(s => { CureReport r = null; try { r = CureProtocol.Json().Deserialize<CureReport>(s); } catch (ArgumentException) { } catch (InvalidOperationException) { } if (r != null) CureProtocol.Clean(r); })),
+#endif
+            };
+            foreach (var t in targets)
+            {
+                var rnd = new Random(seed ^ t.Item1.GetHashCode());
+                var basis = seeds[t.Item2];
+                long worst = 0; string worstIn = null;
+                for (int i = 0; i < rounds && bad == null; i++)
+                {
+                    string input = i < basis.Length ? basis[i] : Mutate(rnd, basis[rnd.Next(basis.Length)]);
+                    var w = System.Diagnostics.Stopwatch.StartNew();
+                    try { t.Item3(input); }
+                    catch (Exception ex) { bad = t.Item1 + ": " + ex.GetType().Name + " " + ex.Message + " on " + Show(input); break; }
+                    if (w.ElapsedMilliseconds > worst) { worst = w.ElapsedMilliseconds; worstIn = input; }
+                }
+                if (bad == null && worst > 2000) bad = t.Item1 + ": " + worst + " ms on " + Show(worstIn);
+                if (bad != null) break;
+            }
+            // database headers: random first pages never break the estimate (and it never exceeds the file)
+            if (bad == null)
+            {
+                string f = Path.Combine(R, "fuzz.db"); var rnd = new Random(seed);
+                for (int i = 0; i < 200 && bad == null; i++)
+                {
+                    var b = new byte[rnd.Next(0, 300)]; rnd.NextBytes(b);
+                    if (b.Length >= 16 && rnd.Next(2) == 0) Encoding.ASCII.GetBytes("SQLite format 3\0").CopyTo(b, 0);
+                    File.WriteAllBytes(f, b);
+                    long n = CookieKeep.FreeBytes(f);
+                    if (n < 0 || n > b.Length) bad = "database header: " + n + " for a " + b.Length + "-byte file";
+                }
+            }
+            check(bad == null, "Fuzzing: " + targets.Count + " parsers of outside text got " + rounds + " broken and crafted inputs each (seed " + seed + "): no crash, none over 2 seconds" + (bad == null ? "" : "  (" + bad + ")"));
+        }
+        static string Show(string s)
+        {
+            if (s == null) return "(null)";
+            string x = s.Length > 120 ? s.Substring(0, 120) + "... (" + s.Length + " chars)" : s;
+            return "\"" + new string(x.Select(c => c < 32 || (c >= 0x200E && c <= 0x202E) ? '?' : c).ToArray()) + "\"";
+        }
+    }
+}

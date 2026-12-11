@@ -1880,6 +1880,7 @@ namespace CDriveCleaner
                         SelfTest1269.All(root, check);
                         SelfTest1270.All(root, check);
                         SelfTest1272.All(root, check);
+                        SelfTest1279.All(root, check);
                     }
                     // ---- similar photos, empty folders, compression ----
                     {

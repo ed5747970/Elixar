@@ -154,6 +154,14 @@ namespace CDriveCleaner
             return t.Length > 40 ? t.Substring(0, 40) : t;
         }
 
+        // Tools > Undo > Find: what was removed (its name) or any file in it
+        public static bool Matches(UndoBatch b, string q)
+        {
+            if (string.IsNullOrEmpty(q)) return true;
+            if ((b.Label ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return b.Items.Any(i => i.Length > 1 && (i[1] ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+
         public static UndoBatch Begin(string label, string kind, long need) { return NewBatch(RootFor(need), label, kind); }
 
         static UndoBatch NewBatch(string root, string label, string kind)
