@@ -32,6 +32,7 @@ namespace CDriveCleaner
         [STAThread]   // must stay right above Main: Windows' windows and dialogs need it
         static int Main(string[] args)
         {
+            Install.RegexSafetyNet();  // before any text pattern exists: none can run longer than 5 seconds
             SelfImage.Hold();          // first: nobody can rename or replace this Elixar.exe while it runs
             Install.HardenDllSearch();
             bool scheduled = args.Contains("--auto-clean") || args.Contains("--daily-tidy") || args.Contains("--mail-daily") || args.Contains("--check-space") || args.Contains("--fake-adb") || args.Contains("--policy-clean") || args.Contains("--cure-alerts") || args.Contains("--keep-in-check") || args.Contains("--backup") || Cli.IsCli(args) || args.Contains("--msi");

@@ -275,7 +275,7 @@ namespace CDriveCleaner
             Func<object, string> c = v =>
             {
                 string s = Convert.ToString(v, CultureInfo.InvariantCulture) ?? "";
-                if (s.Length > 0 && "=+-@\t\r".IndexOf(s[0]) >= 0 && !(s[0] == '-' && s.Skip(1).All(char.IsDigit))) s = "'" + s;   // no formulas in Excel
+                if (s.Length > 0 && "=+-@\t\r".IndexOf(s[0]) >= 0 && !(s[0] == '-' && s.Length > 1 && s.Skip(1).All(ch => ch >= '0' && ch <= '9'))) s = "'" + s;   // no formulas in Excel
                 return "\"" + s.Replace("\"", "\"\"") + "\"";
             };
             foreach (var p in Pcs()) sb.Append(string.Join(",", new[] { "pc", "state", "free", "total", "clean", "disk", "lastClean", "updates", "elixar", "seen" }.Select(k => c(p[k])))).Append("\r\n");

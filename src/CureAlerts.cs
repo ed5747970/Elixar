@@ -341,11 +341,11 @@ namespace CDriveCleaner
             test.Click += (o, e) =>
             {
                 test.Enabled = false; status.Text = Lang.T("Sending...");
-                Task.Factory.StartNew(() => CureAlerts.SendTest(dataDir)).ContinueWith(t => { if (IsDisposed) return; BeginInvoke((Action)(() =>
+                Task.Factory.StartNew(() => CureAlerts.SendTest(dataDir)).ContinueWith(t => { if (IsDisposed || !IsHandleCreated) return; try { BeginInvoke((Action)(() =>
                 {
                     test.Enabled = true; string err = t.IsFaulted ? t.Exception.GetBaseException().Message : t.Result;
                     status.Text = Lang.T(err == null ? "Sent. Check your inbox." : "Not sent: " + err);
-                })); });
+                })); } catch (InvalidOperationException) { } });
             };
             save.Click += (o, e) => { string err = SaveNow(); if (err == null) { DialogResult = DialogResult.OK; Close(); } else status.Text = Lang.T(err); };
             Shown += (o, e) => { Theme.Apply(this); Theme.DarkTitle(this); };

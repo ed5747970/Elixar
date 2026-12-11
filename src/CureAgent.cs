@@ -476,11 +476,14 @@ namespace CDriveCleaner
                 int fails = 0;
                 while (true)
                 {
-                    var r = SendOnce();
+                    // nothing in one round (a settings or status file that can't be read, a full disk) may stop the service
+                    CureAgent.Result r;
+                    try { r = SendOnce(); }
+                    catch (Exception e) { r = new CureAgent.Result { Error = "This round failed: " + e.Message }; }
                     // no settings yet (waiting for Group Policy): look again every 5 minutes; that only reads the registry
                     int minutes = r.Sent ? r.NextMinutes : r.NoSettings ? CureProtocol.MinInterval : Math.Min(60, CureProtocol.MinInterval << Math.Min(fails, 4));
                     fails = r.Sent || r.NoSettings ? 0 : fails + 1;
-                    WriteStatus(r);
+                    try { WriteStatus(r); } catch { }
                     double jitter = minutes * 60 * (0.9 + rnd.NextDouble() * 0.2);
                     if (stop.WaitOne(TimeSpan.FromSeconds(jitter))) return;
                 }

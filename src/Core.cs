@@ -191,40 +191,51 @@ public static class Fs
                 top = Path.GetFullPath(path).TrimEnd('\\');
             }
             catch { return 0; }
-            var work = new System.Collections.Concurrent.ConcurrentStack<string>();
-            work.Push(top);
-            long total = 0; int pending = 1, bad = 0;
-            bool topRead = false;
-            ThreadStart run = () =>
+            // workers wait (asleep) for folders to read; a new one starts only when more than one folder is waiting, so a small
+            // folder is read on this thread alone. Any error in a worker: the plain way counts (never a crash).
+            var gate = new object();
+            var work = new Stack<string>(); work.Push(top);
+            long total = 0; int busy = 0; bool bad = false, topRead = false;
+            var threads = new List<Thread>();
+            Action loop = null;
+            loop = () =>
             {
                 var subs = new List<string>();
-                var spin = new SpinWait();
-                while (Volatile.Read(ref bad) == 0)
+                while (true)
                 {
                     string dir;
-                    if (!work.TryPop(out dir))
+                    lock (gate)
                     {
-                        if (Volatile.Read(ref pending) == 0) return;
-                        spin.SpinOnce(); continue;
+                        while (work.Count == 0 && busy > 0 && !bad) Monitor.Wait(gate);
+                        if (work.Count == 0 || bad) { Monitor.PulseAll(gate); return; }
+                        dir = work.Pop(); busy++;
                     }
-                    spin.Reset();
                     subs.Clear();
-                    long bytes;
-                    int r = ListDir(dir, subs, out bytes);
-                    if (r < 0) Interlocked.Exchange(ref bad, 1);             // a name that can't be one: the plain way counts
-                    else if (r > 0)
+                    long bytes = 0; int r = 0;
+                    try { r = ListDir(dir, subs, out bytes); } catch { r = -1; }
+                    lock (gate)
                     {
-                        if (dir == top) topRead = true;
-                        Interlocked.Add(ref total, bytes);
-                        foreach (var sd in subs) { Interlocked.Increment(ref pending); work.Push(sd); }
+                        busy--;
+                        if (r < 0) bad = true;                        // a name that can't be one, or an error: the plain way counts
+                        else if (r > 0)
+                        {
+                            if (dir == top) topRead = true;
+                            total += bytes;
+                            foreach (var sd in subs) work.Push(sd);
+                            if (work.Count > 1 && threads.Count < workers - 1)
+                            {
+                                var t = new Thread(() => { try { loop(); } catch { lock (gate) { bad = true; Monitor.PulseAll(gate); } } }) { IsBackground = true, Name = "Elixar size" };
+                                threads.Add(t); t.Start();
+                            }
+                        }
+                        Monitor.PulseAll(gate);
                     }
-                    Interlocked.Decrement(ref pending);
                 }
             };
-            var threads = new List<Thread>();
-            for (int i = 0; i < workers; i++) { var t = new Thread(run) { IsBackground = true, Name = "Elixar size" }; t.Start(); threads.Add(t); }
-            foreach (var t in threads) t.Join();
-            if (bad != 0 || !topRead) return SizeOf(path);   // the top one can't be read this way: the plain way decides
+            try { loop(); } catch { lock (gate) { bad = true; Monitor.PulseAll(gate); } }
+            Thread[] all; lock (gate) all = threads.ToArray();
+            foreach (var t in all) t.Join();
+            if (bad || !topRead) return SizeOf(path);   // the top one can't be read this way: the plain way decides
             return total;
         }
 

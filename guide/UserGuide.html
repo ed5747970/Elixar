@@ -45,7 +45,7 @@
 </head>
 <body>
 <header><div class="wrap">
-  <div><h1>Elixar User Guide</h1><p>The cure for a cluttered PC &middot; made by Elisar &middot; version 1.2.82</p></div>
+  <div><h1>Elixar User Guide</h1><p>The cure for a cluttered PC &middot; made by Elisar &middot; version 1.2.83</p></div>
 </div></header>
 <main class="wrap">
 
@@ -604,6 +604,7 @@
 <h2 id="history">Version history</h2>
 <table>
   <tr><th>Date</th><th>Version</th><th>Changes</th></tr>
+  <tr><td>2026-12-11</td><td>1.2.83</td><td>Check round 8 (the new folder-size code, and every earlier kind of mistake searched for across the whole app): the parallel size count can no longer close Elixar on an error and its waiting helpers sleep instead of using the processor; a policy time written with another script&rsquo;s digits is refused instead of causing an error; the Cure Agent service keeps running after a failed round; three windows closed early can&rsquo;t act on late results; every text pattern in Elixar now has a 5-second limit.</td></tr>
   <tr><td>2026-12-11</td><td>1.2.82</td><td>Five more check rounds. <b>The dashboard measures several folders at a time</b>: on a PC with a very large Program Files (Visual Studio, for example) or a slow disk the first measure is much faster, with the same totals; a folder that takes long is named in the log. Deleting a read-only file no longer changes its attributes first (Windows skips read-only itself), so a second name of a Windows file (a hard link) can&rsquo;t pass on that change; Undo puts things back only from inside its own backup; earlier updates&rsquo; downloads are cleaned after a day; uninstall removes Elixar&rsquo;s folder by name only when it is still administrators-only with no link in its path.</td></tr>
   <tr><td>2026-12-11</td><td>1.2.81</td><td>Second check round: a broken answer from GitHub during the update check (found by the fuzz test on Windows) now gives a clear &ldquo;GitHub&rsquo;s answer couldn&rsquo;t be read&rdquo; instead of a confusing format error; clearing the clipboard history (Win+V) now says when Windows refused instead of reporting it cleared; Windows 10 Pro is treated like Enterprise and Education (an organization can still buy security updates for it), so it gets a warning you can ignore rather than an alarm; the end-of-support date is written in Hebrew in the Hebrew app.</td></tr>
   <tr><td>2026-12-11</td><td>1.2.80</td><td><b>Health warns when this Windows no longer gets security updates</b> (Windows 10; Windows 11 24H2 Home and Pro since 13 October 2026; older versions), with a heads-up 60 days before. LTSC and Server are never reported. Security and bug round for 1.2.79: the permissions-log fix is no longer assumed on Windows 11 26H1 (Microsoft never said it has it); the AI models window can&rsquo;t be closed while models are moving; windows closed before their list is ready can&rsquo;t crash; Show files stops in a tree of empty folders and reads an item&rsquo;s list off the window&rsquo;s thread; thousands of Ollama models are counted quickly; Undo&rsquo;s Find waits for a pause in typing.</td></tr>

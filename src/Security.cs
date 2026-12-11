@@ -1078,6 +1078,14 @@ namespace CDriveCleaner
         // Windows looks for a DLL in the program's own folder first. For a copy in Downloads, any program could put a fake
         // DLL there, and Elixar runs as administrator. From here on, DLLs come only from System32; the current folder is
         // never searched, and SearchPath uses its safe order.
+        // Every text pattern in the program gets a time limit by default (5 s). The ones run on outside text have their own,
+        // shorter limits; this is the net under the rest: a pattern that ever met text making it run long would stop with
+        // an error (caught where it runs) instead of freezing Elixar. Must run before the first pattern is made.
+        public static void RegexSafetyNet()
+        {
+            try { AppDomain.CurrentDomain.SetData("REGEX_DEFAULT_MATCH_TIMEOUT", TimeSpan.FromSeconds(5)); } catch { }
+        }
+
         public static void HardenDllSearch()
         {
             if (!Win.IsWindows) return;

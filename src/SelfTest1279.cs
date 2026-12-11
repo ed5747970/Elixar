@@ -472,6 +472,36 @@ namespace CDriveCleaner
                 return null;
             });
 
+            Run(check, "Round 8: the parallel size count matches the plain one at any depth (and falls back cleanly); every text pattern has a time limit; a policy time with other scripts' digits is refused, not an error", () =>
+            {
+                // the parallel count, against the plain one, on a deep and wide tree
+                string top = Path.Combine(R, "par-deep"); if (Directory.Exists(top)) Directory.Delete(top, true);
+                long want = 0; var rnd = new Random(11);
+                for (int i = 0; i < 40; i++)
+                {
+                    string d = top; for (int k = 0; k <= i % 7; k++) d = Path.Combine(d, "l" + k + "-" + (i % 5));
+                    Directory.CreateDirectory(d);
+                    int n = rnd.Next(1, 9000); File.WriteAllBytes(Path.Combine(d, "f" + i + ".bin"), new byte[n]); want += n;
+                }
+                foreach (int w in new[] { 1, 2, 8, 32 })
+                {
+                    long got = Fs.SizeOfParallel(top, w);
+                    if (got != want) return w + " workers: " + got + " instead of " + want;
+                }
+                if (Fs.SizeOfParallel(Path.Combine(R, "par-none"), 8) != 0) return "a missing folder";
+                string one = Path.Combine(top, "one.bin"); File.WriteAllBytes(one, new byte[77]);
+                if (Fs.SizeOfParallel(one, 8) != 77) return "a file";
+                Directory.Delete(top, true);
+                // the net under every text pattern (Windows: .NET reads it; Mono ignores it)
+                if (Win.IsWindows && System.Text.RegularExpressions.Regex.InfiniteMatchTimeout == new System.Text.RegularExpressions.Regex("a").MatchTimeout) return "text patterns have no default time limit";
+                // policy times
+                if (ItemRule.TryParse("auto|Sunday|20:00|7") == null) return "a good policy time refused";
+                foreach (var bad in new[] { "auto|Sunday|\u0662\u0660:00|7", "auto|Sunday|20:\u0663\u0660|7", "auto|Sunday|\uff12\uff10:00|7" })
+                    try { if (ItemRule.TryParse(bad) != null) return "accepted " + bad; }
+                    catch (Exception e) { return "a policy time with other digits threw " + e.GetType().Name; }
+                return null;
+            });
+
             Fuzz(R, check);
         }
 
