@@ -1376,7 +1376,7 @@ namespace CDriveCleaner
                         {
                             timeout.Stop();
                             var waiting = new List<string>();
-                            if (scans < 2) waiting.Add("scans " + scans); if (!dashDone) waiting.Add("dashboard"); if (!appsDone) waiting.Add("apps"); if (!storeDone) waiting.Add("store apps");
+                            if (scans < 2) waiting.Add("scans " + scans); if (!dashDone) waiting.Add("dashboard (" + form.DashboardProgress() + ")"); if (!appsDone) waiting.Add("apps"); if (!storeDone) waiting.Add("store apps");
                             if (!undoDone) waiting.Add("undo"); if (!phoneDone) waiting.Add("phone"); if (!startDone) waiting.Add("startup"); if (!moveDone) waiting.Add("move");
                             if (!diskDone) waiting.Add("disk health"); if (!overDone) waiting.Add("overview"); if (!driveDone) waiting.Add("drives");
                             uiErr = "timed out after " + timeout.Interval / 60000 + " minutes waiting for: " + string.Join(", ", waiting) + UiErrorText();

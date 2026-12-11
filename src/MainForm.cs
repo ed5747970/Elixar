@@ -868,6 +868,16 @@ namespace CDriveCleaner
             catch (Exception ex) { Log("Could not open the folder: " + ex.Message); }
         }
 
+        readonly List<string> dashSlow = new List<string>();
+        string dashNow; DateTime dashNowSince;
+        // what the dashboard is measuring now, and what took long (for the log and the self-test's timeout message)
+        public string DashboardProgress()
+        {
+            lock (dashSlow)
+                return (dashNow != null ? "measuring " + dashNow + " for " + (int)(DateTime.UtcNow - dashNowSince).TotalSeconds + " s" : "not measuring")
+                       + (dashSlow.Count > 0 ? "; slow: " + string.Join(", ", dashSlow) : "");
+        }
+
         public void RefreshDashboard()
         {
             if (dashBusy) return;
@@ -878,13 +888,23 @@ namespace CDriveCleaner
             dashStatus.Text = "Measuring...";
             Task.Factory.StartNew(() =>
             {
+                lock (dashSlow) { dashSlow.Clear(); dashNow = null; }
                 foreach (var d in dashLocs)
                 {
                     var loc = d;
                     UI(() => dashStatus.Text = "Measuring " + loc.Name + "...");
+                    var one = Stopwatch.StartNew();
+                    lock (dashSlow) { dashNow = loc.Name; dashNowSince = DateTime.UtcNow; }
                     try { DashData.Measure(loc); }
                     catch (Exception ex) { loc.Bytes = null; Log("Could not measure " + loc.Name + ": " + ex.Message); }
+                    // a place that takes long to measure is named in the log (on most PCs each takes a moment)
+                    if (one.Elapsed.TotalSeconds >= 20)
+                    {
+                        lock (dashSlow) dashSlow.Add(loc.Name + " " + (int)one.Elapsed.TotalSeconds + " s");
+                        Log("Measuring " + loc.Name + " took " + (int)one.Elapsed.TotalSeconds + " s.");
+                    }
                 }
+                lock (dashSlow) dashNow = null;
                 DashData.ComputeOwn(dashLocs);
             }, TaskCreationOptions.LongRunning).ContinueWith(t => UI(() =>
             {
