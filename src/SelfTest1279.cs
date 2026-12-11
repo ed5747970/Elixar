@@ -291,6 +291,11 @@ namespace CDriveCleaner
                 rep = Health.Evaluate(new HealthFacts { Free = 100L << 30, Total = 500L << 30, Uac = true, Windows = new WindowsSupport.Info { Build = 26200, Edition = "Core", Kind = "Client" } }, Now, null);
                 if (rep.Items.Any(i => i.Key == "winsupport")) return "25H2 reported";
                 if (!Privacy.ClipboardHistoryScript.Contains("'refused'")) return "a refused clipboard clear would be reported as cleared";
+                // the bad escape the Windows fuzz run found (seed 865812): one kind of error, whatever the runtime throws
+                foreach (var bad in new[] { "{\"tag_name\":\"v1.2.79\",\"html_\\url\":\"x\"}", "{\"a\":\"\\u12\"}", "{\"a\":\"\\uZZZZ\"}", "{\"a\":1e999999}", "[1,2" })
+                    try { Updates.ParseRelease(bad); return "broken JSON was read: " + bad; }
+                    catch (InvalidOperationException) { }
+                    catch (Exception e) { return "broken JSON threw " + e.GetType().Name + ": " + bad; }
                 if (Win.IsWindows && WindowsSupport.Read() == null) return "this Windows' own version couldn't be read";
                 return null;
             });
@@ -468,7 +473,7 @@ namespace CDriveCleaner
                 Tuple.Create("Linux Docker", "tool", (Action<string>)(x => LxSystem.ParseDf(x))),
                 Tuple.Create("e-mail sign-in request", "http", (Action<string>)(x => GoogleAuth.ParseQuery(x))),
                 Tuple.Create("e-mail client file", "netjson", (Action<string>)(x => { string e; GoogleAuth.ParseClientFile(x, out e); })),
-                Tuple.Create("update: release", "netjson", (Action<string>)(x => { try { Updates.ParseRelease(x); } catch (ArgumentException) { } catch (InvalidOperationException) { } })),   // unreadable: "Could not check for updates"
+                Tuple.Create("update: release", "netjson", (Action<string>)(x => { try { Updates.ParseRelease(x); } catch (InvalidOperationException) { } })),   // unreadable: "Could not check for updates"
                 Tuple.Create("update: tag", "name", (Action<string>)(x => Updates.ParseTag(x))),
                 Tuple.Create("update: manifest", "manifest", (Action<string>)(x => Updates.ParseManifest(x))),
 #if BUSINESS

@@ -85,7 +85,11 @@ namespace CDriveCleaner
         // GitHub's "latest release" answer -> the files Elixar needs
         public static Release ParseRelease(string json)
         {
-            var o = new JavaScriptSerializer().DeserializeObject(json) as Dictionary<string, object>;   // valid JSON that isn't an object: not a release
+            // .NET and Mono throw different errors for broken JSON (on Windows a bad \u escape is a FormatException): any of
+            // them means one thing here, an answer that can't be read
+            Dictionary<string, object> o;
+            try { o = new JavaScriptSerializer().DeserializeObject(json) as Dictionary<string, object>; }   // valid JSON that isn't an object: not a release
+            catch (Exception e) { throw new InvalidOperationException("GitHub's answer couldn't be read.", e); }
             if (o == null) throw new InvalidOperationException("Not a release.");
             var r = new Release { Tag = (o.ContainsKey("tag_name") ? o["tag_name"] : "") as string ?? "", Page = (o.ContainsKey("html_url") ? o["html_url"] : "") as string ?? "",
                                   Notes = (o.ContainsKey("body") ? o["body"] : "") as string ?? "" };

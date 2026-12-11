@@ -58,6 +58,8 @@ NEW IN 1.2.66
   shared PC. Nothing ticked, asks twice, Windows' own profile removal.
 
 NEW IN 1.2.81
+- A broken answer from GitHub during the update check (found by the
+  fuzz test on Windows) gives a clear message, not a format error.
 - Clearing the clipboard history (Win+V) says when Windows refused,
   instead of reporting it cleared.
 - Windows 10 Pro, like Enterprise and Education, gets a warning you
