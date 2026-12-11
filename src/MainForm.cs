@@ -889,21 +889,10 @@ namespace CDriveCleaner
             Task.Factory.StartNew(() =>
             {
                 lock (dashSlow) { dashSlow.Clear(); dashNow = null; }
-                foreach (var d in dashLocs)
-                {
-                    var loc = d;
-                    UI(() => dashStatus.Text = "Measuring " + loc.Name + "...");
-                    var one = Stopwatch.StartNew();
-                    lock (dashSlow) { dashNow = loc.Name; dashNowSince = DateTime.UtcNow; }
-                    try { DashData.Measure(loc); }
-                    catch (Exception ex) { loc.Bytes = null; Log("Could not measure " + loc.Name + ": " + ex.Message); }
-                    // a place that takes long to measure is named in the log (on most PCs each takes a moment)
-                    if (one.Elapsed.TotalSeconds >= 20)
-                    {
-                        lock (dashSlow) dashSlow.Add(loc.Name + " " + (int)one.Elapsed.TotalSeconds + " s");
-                        Log("Measuring " + loc.Name + " took " + (int)one.Elapsed.TotalSeconds + " s.");
-                    }
-                }
+                DashData.MeasureAll(dashLocs,
+                    name => { bool changed; lock (dashSlow) { changed = dashNow != name; if (changed) { dashNow = name; dashNowSince = DateTime.UtcNow; } } if (changed) UI(() => dashStatus.Text = "Measuring " + name + "..."); },
+                    // a folder that takes long to measure is named in the log (on most PCs each takes a moment)
+                    what => { lock (dashSlow) dashSlow.Add(what); Log("Measuring " + what + "."); });
                 lock (dashSlow) dashNow = null;
                 DashData.ComputeOwn(dashLocs);
             }, TaskCreationOptions.LongRunning).ContinueWith(t => UI(() =>

@@ -432,6 +432,46 @@ namespace CDriveCleaner
                 return null;
             });
 
+            Run(check, "Dashboard measures its places several folders at a time, with the same totals as one at a time (files on top and deep down, a link not followed, a missing place)", () =>
+            {
+                string top = Path.Combine(R, "dash-par"); if (Directory.Exists(top)) Directory.Delete(top, true);
+                var rnd = new Random(7);
+                for (int i = 0; i < 12; i++)
+                {
+                    string d = Path.Combine(top, "d" + i, "x" + (i % 3), "y");
+                    Directory.CreateDirectory(d);
+                    File.WriteAllBytes(Path.Combine(d, "f.bin"), new byte[rnd.Next(1, 5000)]);
+                    File.WriteAllBytes(Path.Combine(top, "d" + i, "g.bin"), new byte[rnd.Next(1, 3000)]);
+                }
+                File.WriteAllBytes(Path.Combine(top, "top.bin"), new byte[1234]);
+                string outside = Path.Combine(R, "dash-par-outside"); Directory.CreateDirectory(outside); File.WriteAllBytes(Path.Combine(outside, "big.bin"), new byte[2000000]);
+                string link = Path.Combine(top, "link");
+                try
+                {
+                    if (Win.IsWindows) Sys.Run("cmd.exe", "/c mklink /J \"" + link + "\" \"" + outside + "\"", 10000);
+                    else Sys.Run("ln", "-s \"" + outside + "\" \"" + link + "\"", 5000);
+                }
+                catch { }
+                long expect = Fs.SizeOf(top);
+                if (expect >= 1000000) return "the plain way followed the link";
+                var locs = new List<DashLoc> {
+                    new DashLoc { Name = "a", Path = top }, new DashLoc { Name = "b", Path = Path.Combine(top, "d3") },
+                    new DashLoc { Name = "c", Path = Path.Combine(top, "top.bin") }, new DashLoc { Name = "d", Path = Path.Combine(R, "dash-nothing-here") } };
+                int was = DashData.Parallelism;
+                foreach (int par in new[] { 1, 6 })
+                {
+                    DashData.Parallelism = par;
+                    try { DashData.MeasureAll(locs, null, null); } finally { DashData.Parallelism = was; }
+                    if (locs[0].Bytes != expect) return par + " at a time: " + locs[0].Bytes + " instead of " + expect;
+                    if (locs[1].Bytes != Fs.SizeOf(Path.Combine(top, "d3"))) return par + " at a time: a place inside another";
+                    if (locs[2].Bytes != 1234) return "a file place: " + locs[2].Bytes;
+                    if (locs[3].Bytes != null) return "a missing place has a size";
+                }
+                try { if (Directory.Exists(link)) { if (Win.IsWindows) Directory.Delete(link); else File.Delete(link); } } catch { }
+                Directory.Delete(top, true); Directory.Delete(outside, true);
+                return null;
+            });
+
             Fuzz(R, check);
         }
 

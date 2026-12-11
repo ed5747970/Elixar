@@ -58,6 +58,9 @@ NEW IN 1.2.66
   shared PC. Nothing ticked, asks twice, Windows' own profile removal.
 
 NEW IN 1.2.82
+- The dashboard measures several folders at a time: much faster the
+  first time on a PC with a very large Program Files or a slow disk,
+  with the same totals. A folder that takes long is named in the log.
 - Deleting a read-only file no longer changes its attributes first
   (Windows skips read-only itself), so a second name of a Windows file
   (a hard link) can't pass that change on.

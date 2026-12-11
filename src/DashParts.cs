@@ -44,6 +44,44 @@ namespace CDriveCleaner
             return list;
         }
 
+        // Every place at once, split into its folders, a few read at a time. On a cold or slow disk each folder is a wait
+        // (a new cloud PC took 10 minutes for Program Files one folder after another); several waits overlap instead.
+        // The totals are the same as measuring each place in one go: links skipped, a file counted once per place.
+        public static int Parallelism = 6;
+        public static void MeasureAll(List<DashLoc> locs, Action<string> now, Action<string> slow)
+        {
+            var parts = new List<Tuple<DashLoc, string>>();
+            var sums = new Dictionary<DashLoc, long>();
+            foreach (var d in locs)
+            {
+                try
+                {
+                    if (!d.OnC) { d.Bytes = null; continue; }
+                    bool isFile = File.Exists(d.Path), isDir = !isFile && Directory.Exists(d.Path);
+                    if (!isFile && !isDir) { d.Bytes = null; continue; }
+                    if (isFile || (new DirectoryInfo(d.Path).Attributes & FileAttributes.ReparsePoint) != 0) { d.Bytes = Fs.SizeOf(d.Path); continue; }
+                    long files = 0; var dirs = new List<string>();
+                    var di = new DirectoryInfo(d.Path);
+                    foreach (var f in di.EnumerateFiles()) { try { files += f.Length; } catch { } }
+                    foreach (var sub in di.EnumerateDirectories()) if ((sub.Attributes & FileAttributes.ReparsePoint) == 0) dirs.Add(sub.FullName);
+                    sums[d] = files;
+                    foreach (var sub in dirs) parts.Add(Tuple.Create(d, sub));
+                }
+                catch { sums.Remove(d); try { Measure(d); } catch { d.Bytes = null; } }   // can't list it: the plain way decides
+            }
+            var gate = new object();
+            System.Threading.Tasks.Parallel.ForEach(parts, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Parallelism) }, p =>
+            {
+                if (now != null) now(p.Item1.Name);
+                var w = System.Diagnostics.Stopwatch.StartNew();
+                long n = 0;
+                try { n = Fs.SizeOf(p.Item2); } catch { }
+                lock (gate) sums[p.Item1] += n;
+                if (slow != null && w.Elapsed.TotalSeconds >= 20) slow(p.Item1.Name + " (" + System.IO.Path.GetFileName(p.Item2) + ") " + (int)w.Elapsed.TotalSeconds + " s");
+            });
+            foreach (var kv in sums) kv.Key.Bytes = kv.Value;
+        }
+
         public static void Measure(DashLoc d)
         {
             if (!d.OnC) { d.Bytes = null; return; }
