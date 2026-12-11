@@ -90,7 +90,8 @@ namespace CDriveCleaner
             var r = new Release { Tag = (o.ContainsKey("tag_name") ? o["tag_name"] : "") as string ?? "", Page = (o.ContainsKey("html_url") ? o["html_url"] : "") as string ?? "",
                                   Notes = (o.ContainsKey("body") ? o["body"] : "") as string ?? "" };
             r.Version = ParseTag(r.Tag);
-            var assets = o.ContainsKey("assets") ? o["assets"] as System.Collections.ArrayList : null;
+            // a list (object[] from DeserializeObject, ArrayList from Deserialize<>): either
+            var assets = o.ContainsKey("assets") ? o["assets"] as System.Collections.IList : null;
             if (assets != null)
                 foreach (var item in assets)
                 {

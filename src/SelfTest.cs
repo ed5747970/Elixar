@@ -149,7 +149,7 @@ namespace CDriveCleaner
                 try { items = Catalog.Build(); } catch (Exception ex) { check(false, "Building the list of items: " + ex.Message); }
                 if (items != null)
                 {
-                    check(items.Count(i => i.Drive == null) == 57 && items.Where(i => i.Privacy).All(i => !i.DefaultOn && i.Tier == Tier.Review), "List has 57 items (plus any for other drives); privacy items are never ticked for you" + (items.Count(i => i.Drive == null) == 57 ? "" : "  (" + items.Count(i => i.Drive == null) + ")"));
+                    check(items.Count(i => i.Drive == null) == 58 && items.Where(i => i.Privacy).All(i => !i.DefaultOn && i.Tier == Tier.Review), "List has 58 items (plus any for other drives); privacy items are never ticked for you" + (items.Count(i => i.Drive == null) == 58 ? "" : "  (" + items.Count(i => i.Drive == null) + ")"));
                     bool allOk = true;
                     foreach (var it in items)
                     {
