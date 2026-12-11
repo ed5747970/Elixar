@@ -635,6 +635,7 @@ namespace CDriveCleaner
                 { "http", new[] { "GET /?code=4/abc&state=xyz&scope=email HTTP/1.1", "GET /?error=access_denied HTTP/1.1" } },
                 { "netjson", new[] { "{\"tag_name\":\"v1.2.79\",\"html_url\":\"https://github.com/ed5747970/Elixar/releases/tag/v1.2.79\",\"assets\":[{\"name\":\"Elixar.zip\",\"browser_download_url\":\"https://github.com/x\",\"size\":5}]}",
                                      "{\"installed\":{\"client_id\":\"1.apps.googleusercontent.com\",\"client_secret\":\"x\",\"redirect_uris\":[\"http://localhost\"]}}" } },
+                { "kv", new[] { "# Elixar policy\r\nclean.maxtier=review\r\nitem:Temporary files=auto|Sunday|20:00|7\r\nfingerprint=0123abcd\r\n", "pin.open=required\nupdates=off\nitem:x=never|Sunday|09:30|0" } },
                 { "manifest", new[] { "version=1.2.79\nedition=private\nzip=Elixar.zip\nzip-sha256=" + new string('a', 64) + "\nexe-sha256=" + new string('b', 64) + "\n" } },
             };
             var targets = new List<Tuple<string, string, Action<string>>>
@@ -673,6 +674,7 @@ namespace CDriveCleaner
                 Tuple.Create("component store", "tool", (Action<string>)(x => { int n; bool? r; SystemSpace.ParseAnalyze(x, out n, out r); SystemSpace.ParseShadow(x); })),
                 Tuple.Create("health facts", "tool", (Action<string>)(x => Health.Parse(x, new HealthFacts()))),
                 Tuple.Create("policy item rule", "name", (Action<string>)(x => ItemRule.Parse(x))),
+                Tuple.Create("policy file", "kv", (Action<string>)(x => Policy.Import(x))),   // a .elixarpolicy someone hands to Elixar
                 Tuple.Create("Linux Docker", "tool", (Action<string>)(x => LxSystem.ParseDf(x))),
                 Tuple.Create("e-mail sign-in request", "http", (Action<string>)(x => GoogleAuth.ParseQuery(x))),
                 Tuple.Create("e-mail client file", "netjson", (Action<string>)(x => { string e; GoogleAuth.ParseClientFile(x, out e); })),
