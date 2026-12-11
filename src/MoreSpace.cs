@@ -526,9 +526,13 @@ namespace CDriveCleaner
             return libs.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         }
 
+        static readonly char[] BadNameChars = Path.GetInvalidFileNameChars().Concat(new[] { '<', '>', '"', '|', '?', '*' }).Concat(Enumerable.Range(0, 32).Select(i => (char)i)).Distinct().ToArray();
         public static bool PlainFolderName(string dir)
         {
-            return !string.IsNullOrEmpty(dir) && dir.IndexOfAny(new[] { '\\', '/', ':' }) < 0 && dir.Trim().Trim('.').Length > 0 && !dir.Contains("..");
+            // one plain name: no folder separators, "..", or characters Windows doesn't allow in a name (those made Path.Combine
+            // throw - found by fuzzing: a crafted Steam file stopped the Games list)
+            return !string.IsNullOrEmpty(dir) && dir.Length <= 255 && dir.IndexOfAny(new[] { '\\', '/', ':' }) < 0 && dir.IndexOfAny(BadNameChars) < 0
+                && dir.Trim().Trim('.').Length > 0 && !dir.Contains("..");
         }
 
         public static SteamGame ParseManifest(string acfText, string library)

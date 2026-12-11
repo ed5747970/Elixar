@@ -144,6 +144,8 @@ namespace CDriveCleaner
         {
             // a user's own folder is named after the user: search for what it is, not for the name
             string name = Regex.IsMatch((path ?? "").TrimEnd('\\', '/'), @"^([a-z]:)?[\\/](users|home)[\\/][^\\/]+$", RegexOptions.IgnoreCase) ? "user profile" : SafeName(path);
+            // a name is at most 255 characters; a crafted longer one would make the link too long to build (found by fuzzing)
+            if (name.Length > 255) name = name.Substring(0, 255);
             string q = "what is the \"" + name + "\" folder and is it safe to delete";
             // a name may hold half a character pair (NTFS allows it); escaping would throw on it
             var sb = new System.Text.StringBuilder(q.Length);

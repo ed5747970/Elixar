@@ -701,7 +701,7 @@ namespace CDriveCleaner
                 var sz = Regex.Match(l, @"RFC822\.SIZE (\d+)");
                 if (!sz.Success) continue;
                 var from = Regex.Match(l, @"(?im)^From:\s*(.+)$");
-                res.Add(new KeyValuePair<long, string>(long.Parse(sz.Groups[1].Value, CultureInfo.InvariantCulture), from.Success ? from.Groups[1].Value.Trim() : ""));
+                res.Add(new KeyValuePair<long, string>(Math.Max(0, Num.L(sz.Groups[1].Value)), from.Success ? from.Groups[1].Value.Trim() : ""));
             }
             return res;
         }

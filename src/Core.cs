@@ -69,7 +69,16 @@ namespace CDriveCleaner
     }
 
     // ---------------- file helpers ----------------
-    public static class Fs
+    // Numbers read from outside text (a tool's output, a phone, a mail server): \d in a pattern also matches digits of other
+// scripts, and a long run overflows - Parse threw on both (found by fuzzing). These never throw: -1 when it isn't a number.
+public static class Num
+{
+    public static long L(string s) { long v; return long.TryParse(s, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out v) ? v : -1; }
+    public static int I(string s) { int v; return int.TryParse(s, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out v) ? v : -1; }
+    public static double D(string s) { double v; return double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v) ? v : -1; }
+}
+
+public static class Fs
     {
         public static long SizeOf(string path)
         {

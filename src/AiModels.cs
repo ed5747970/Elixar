@@ -38,19 +38,45 @@ namespace CDriveCleaner
         public static readonly string[] OllamaProcs = { "ollama", "ollama app" };
         public static readonly string[] LmStudioProcs = { "LM Studio", "lms" };
 
-        // a folder from a setting or a variable: real, not Windows' own, no link anywhere on the way
+        // a folder from a setting or a variable (any program you run can change those): real, not a drive's top, not
+        // Windows' own, not in another account's folders, no link anywhere on the way
         static bool UsableRoot(string d)
         {
             try
             {
                 if (string.IsNullOrEmpty(d) || !Path.IsPathRooted(d)) return false;
-                d = Path.GetFullPath(d);
+                d = Path.GetFullPath(d).TrimEnd('\\', '/');
+                string top = (Path.GetPathRoot(d) ?? "").TrimEnd('\\', '/');
+                if (d.Length <= top.Length + 1) return false;   // C:\ or D:\ itself
+                if (OtherAccount(d)) return false;
                 if (!Directory.Exists(d) || Protect.IsProtected(d)) return false;
                 if ((new DirectoryInfo(d).Attributes & FileAttributes.ReparsePoint) != 0) return false;
                 return SafeDelete.RealPathMatches(d);
             }
             catch { return false; }
         }
+        // inside the Users folder, but not in this account's own
+        static bool OtherAccount(string d)
+        {
+            try
+            {
+                string home = Path.GetFullPath(Home).TrimEnd('\\', '/');
+                string users = Path.GetDirectoryName(home);
+                if (string.IsNullOrEmpty(users)) return false;
+                bool inUsers = d.StartsWith(users + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+                bool mine = d.Equals(home, StringComparison.OrdinalIgnoreCase) || d.StartsWith(home + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+                return inUsers && !mine;
+            }
+            catch { return true; }
+        }
+
+        // a folder counts as a model only when model files are in it (a folder of photos is never shown as one)
+        static readonly string[] ModelFiles = { ".gguf", ".safetensors", ".bin", ".onnx", ".ggml", ".mlx", ".npz" };
+        static bool HasModelFiles(string d)
+        {
+            try { return Directory.EnumerateFiles(d).Take(200).Any(f => ModelFiles.Any(x => f.EndsWith(x, StringComparison.OrdinalIgnoreCase))); } catch { return false; }
+        }
+
         static bool RealDir(string d) { try { return Directory.Exists(d) && (new DirectoryInfo(d).Attributes & FileAttributes.ReparsePoint) == 0; } catch { return false; } }
 
         public static string OllamaRoot()
@@ -161,6 +187,7 @@ namespace CDriveCleaner
                     foreach (var pub in Directory.GetDirectories(root).Where(RealDir))
                         foreach (var mod in Directory.GetDirectories(pub).Where(RealDir))
                         {
+                            if (!HasModelFiles(mod)) continue;
                             var m = new AiModel { Tool = "LM Studio", Folder = mod, Name = NameText.Plain(Path.GetFileName(pub) + "/" + Path.GetFileName(mod)) };
                             m.Bytes = m.OwnBytes = Math.Max(0, Fs.SizeOf(mod));
                             try { m.BiggestFile = new DirectoryInfo(mod).GetFiles("*", SearchOption.TopDirectoryOnly).Select(x => x.Length).DefaultIfEmpty(0).Max(); } catch { }
@@ -233,7 +260,8 @@ namespace CDriveCleaner
                 var roots = m.Tool == "LM Studio" ? LmStudioRoots() : new[] { HuggingFaceRoot() }.Where(r => r != null).ToList();
                 // LM Studio: <root>\<publisher>\<model>; Hugging Face: <root>\models--... - exactly there, nothing else
                 bool ok = roots.Any(r => m.Tool == "LM Studio" ? Parent(Parent(m.Folder)) == Norm(r) : Parent(m.Folder) == Norm(r));
-                if (!ok || !RealDir(m.Folder) || !SafeDelete.RealPathMatches(m.Folder)) throw new IOException("This model isn't where " + m.Tool + " keeps its models.");
+                if (!ok || !RealDir(m.Folder) || !SafeDelete.RealPathMatches(m.Folder) || (m.Tool == "LM Studio" && !HasModelFiles(m.Folder)))
+                    throw new IOException("This model isn't where " + m.Tool + " keeps its models.");
                 paths.Add(m.Folder);
             }
             var batch = Quarantine.BeginFor("AI model: " + m.Tool + " " + m.Name, "ai-model", paths);

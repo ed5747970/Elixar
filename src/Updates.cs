@@ -85,15 +85,20 @@ namespace CDriveCleaner
         // GitHub's "latest release" answer -> the files Elixar needs
         public static Release ParseRelease(string json)
         {
-            var o = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(json);
+            var o = new JavaScriptSerializer().DeserializeObject(json) as Dictionary<string, object>;   // valid JSON that isn't an object: not a release
+            if (o == null) throw new InvalidOperationException("Not a release.");
             var r = new Release { Tag = (o.ContainsKey("tag_name") ? o["tag_name"] : "") as string ?? "", Page = (o.ContainsKey("html_url") ? o["html_url"] : "") as string ?? "",
                                   Notes = (o.ContainsKey("body") ? o["body"] : "") as string ?? "" };
             r.Version = ParseTag(r.Tag);
             var assets = o.ContainsKey("assets") ? o["assets"] as System.Collections.ArrayList : null;
             if (assets != null)
-                foreach (Dictionary<string, object> a in assets)
+                foreach (var item in assets)
                 {
-                    string name = a["name"] as string ?? "", url = a["browser_download_url"] as string ?? "";
+                    // an odd entry is skipped, never the whole check (found by fuzzing: one asset without a field stopped it)
+                    var a = item as Dictionary<string, object>;
+                    if (a == null) continue;
+                    object n, u; a.TryGetValue("name", out n); a.TryGetValue("browser_download_url", out u);
+                    string name = n as string ?? "", url = u as string ?? "";
                     // only this edition's files (Elixar for Private and Elixar for Business are published side by side)
                     if (name.Equals(Edition.ZipAsset, StringComparison.OrdinalIgnoreCase)) r.ZipUrl = url;
                     else if (name.Equals(Edition.ManifestAsset + ".txt", StringComparison.OrdinalIgnoreCase)) r.ManifestUrl = url;

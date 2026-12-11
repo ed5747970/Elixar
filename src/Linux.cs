@@ -43,7 +43,7 @@ namespace CDriveCleaner
             if (Run("stat", "-c %u:%a:%F " + Arg(path), 5000, out o) != 0) return false;
             var m = Regex.Match(o.Trim(), "^([0-9]+):([0-7]{3,4}):(.+)$");
             if (!m.Success || m.Groups[3].Value.Contains("symbolic link")) return false;
-            uint owner = uint.Parse(m.Groups[1].Value);
+            uint owner; if (!uint.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.None, CultureInfo.InvariantCulture, out owner)) return false;
             if (owner != 0 && owner != Uid) return false;
             return !noWrite || (Convert.ToInt32(m.Groups[2].Value, 8) & 0x12) == 0;
         }
@@ -332,7 +332,7 @@ namespace CDriveCleaner
         {
             var m = Regex.Match(text ?? "", @"([0-9]+(?:\.[0-9]+)?)\s*([KMGT])?i?B?\b", RegexOptions.IgnoreCase);
             if (!m.Success) return -1;
-            double v = double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+            double v = Num.D(m.Groups[1].Value); if (v < 0) return -1;
             string u = m.Groups[2].Value.ToUpperInvariant();
             int pow = u == "K" ? 1 : u == "M" ? 2 : u == "G" ? 3 : u == "T" ? 4 : 0;
             return (long)(v * Math.Pow(1024, pow));
@@ -679,7 +679,7 @@ namespace CDriveCleaner
                 var cal = Regex.Match(t, "OnCalendar=(?:([A-Za-z]{3}) )?\\*-\\*-\\* ([0-9]{2}):([0-9]{2})");
                 if (cal.Success)
                 {
-                    st.Start = DateTime.Today.AddHours(int.Parse(cal.Groups[2].Value)).AddMinutes(int.Parse(cal.Groups[3].Value));
+                    st.Start = DateTime.Today.AddHours(Math.Max(0, Num.I(cal.Groups[2].Value)) % 24).AddMinutes(Math.Max(0, Num.I(cal.Groups[3].Value)) % 60);
                     if (cal.Groups[1].Success) { int i = Array.FindIndex(Days, x => x == cal.Groups[1].Value); if (i >= 0) st.Day = Automation.Days[i]; }
                 }
                 st.Enabled = Systemctl("is-enabled " + unit + ".timer").Trim().StartsWith("enabled");
@@ -705,7 +705,7 @@ namespace CDriveCleaner
         {
             var m = Regex.Match(s ?? "", @"([0-9]+(?:\.[0-9]+)?)\s*([kKMGT]?)B");
             if (!m.Success) return 0;
-            double v = double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+            double v = Num.D(m.Groups[1].Value); if (v < 0) return 0;   // as when nothing matched
             string u = m.Groups[2].Value.ToUpperInvariant();
             return (long)(v * Math.Pow(1000, u == "K" ? 1 : u == "M" ? 2 : u == "G" ? 3 : u == "T" ? 4 : 0));
         }

@@ -170,6 +170,28 @@ namespace CDriveCleaner
                 finally { AiModels.HomeOverride = null; AiModels.EnvOverride = null; try { Directory.Delete(link, false); } catch { } }
             });
 
+            Run(check, "Local AI models: a models folder set (by any program) to a drive's top, to another account's folders or to a folder of photos shows nothing to remove", () =>
+            {
+                string users = Path.Combine(R, "Users"), me = Path.Combine(users, "dana"), other = Path.Combine(users, "eli");
+                if (Directory.Exists(users)) Directory.Delete(users, true);
+                string theirs = Path.Combine(other, ".ollama", "models"); Directory.CreateDirectory(Path.Combine(theirs, "blobs")); Directory.CreateDirectory(Path.Combine(theirs, "manifests"));
+                string photos = Path.Combine(R, "Pictures-root"); Directory.CreateDirectory(Path.Combine(photos, "2024", "Summer")); File.WriteAllText(Path.Combine(photos, "2024", "Summer", "beach.jpg"), new string('p', 9000));
+                Directory.CreateDirectory(Path.Combine(me, ".lmstudio"));
+                File.WriteAllText(Path.Combine(me, ".lmstudio", "settings.json"), "{\"downloadsFolder\": " + new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(photos) + "}");
+                AiModels.HomeOverride = () => me;
+                AiModels.EnvOverride = n => n == "OLLAMA_MODELS" ? theirs : n == "HF_HUB_CACHE" ? Path.GetPathRoot(R) : null;
+                try
+                {
+                    if (AiModels.OllamaRoot() != null) return "another account's models folder was used: " + AiModels.OllamaRoot();
+                    if (AiModels.HuggingFaceRoot() != null) return "a drive's top was used: " + AiModels.HuggingFaceRoot();
+                    if (AiModels.LmStudio().Count != 0) return "a folder of photos was shown as a model: " + string.Join(", ", AiModels.LmStudio().Select(m => m.Name));
+                    try { AiModels.Remove(new AiModel { Tool = "LM Studio", Name = "2024/Summer", Folder = Path.Combine(photos, "2024", "Summer") }, null); return "photos removed"; } catch (IOException) { }
+                    if (!File.Exists(Path.Combine(photos, "2024", "Summer", "beach.jpg"))) return "a photo is gone";
+                    return null;
+                }
+                finally { AiModels.HomeOverride = null; AiModels.EnvOverride = null; }
+            });
+
             Run(check, "Show files: an item lists its biggest files (from its own list or its Where folder), read only, links never followed, at most 500", () =>
             {
                 string d = Path.Combine(R, "show"); if (Directory.Exists(d)) Directory.Delete(d, true);
@@ -261,7 +283,9 @@ namespace CDriveCleaner
         static void Fuzz(string R, Action<bool, string> check)
         {
             int seed = Environment.TickCount & 0x7fffffff;
-            int rounds = 400;
+            int rounds = 400;   // a deep run (by hand): ELIXAR_FUZZ_ROUNDS=5000, ELIXAR_FUZZ_SEED to repeat one
+            int deep; if (int.TryParse(Environment.GetEnvironmentVariable("ELIXAR_FUZZ_ROUNDS") ?? "", out deep) && deep > 0 && deep <= 100000) rounds = deep;
+            int fixedSeed; if (int.TryParse(Environment.GetEnvironmentVariable("ELIXAR_FUZZ_SEED") ?? "", out fixedSeed)) seed = fixedSeed;
             string bad = null;
             var seeds = new Dictionary<string, string[]>
             {
@@ -274,6 +298,21 @@ namespace CDriveCleaner
                 { "json", new[] { "{\"Id\":\"abc\",\"Computer\":\"PC1\",\"Free\":1,\"Total\":2,\"Items\":[{\"Name\":\"Temp\",\"Bytes\":5,\"Tier\":\"safe\"}],\"Errors\":[\"x\"]}", "{\"layers\":[{\"digest\":\"sha256:" + new string('a', 64) + "\"}]}" } },
                 { "path", new[] { @"C:\Users\dana\AppData\Local\Temp\x.tmp", @"C:\Windows\System32\drivers\etc\hosts", @"\\?\C:\x\..\y", @"C:\Users\dana\.ollama\models\blobs\sha256-00", "" } },
                 { "digest", new[] { "sha256:" + new string('a', 64), "sha256-" + new string('0', 64) } },
+                { "xml", new[] { "<?xml version=\"1.0\" encoding=\"UTF-16\"?><Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\"><RegistrationInfo><Author>x</Author></RegistrationInfo><Triggers><LogonTrigger><Enabled>true</Enabled></LogonTrigger></Triggers><Principals><Principal id=\"Author\"><RunLevel>HighestAvailable</RunLevel></Principal></Principals><Settings><Enabled>true</Enabled></Settings><Actions Context=\"Author\"><Exec><Command>C:\\Users\\a\\x.exe</Command><Arguments>-y</Arguments></Exec></Actions></Task>",
+                                 "<BatteryReport><Batteries><Battery><DesignCapacity>50000</DesignCapacity><FullChargeCapacity>40000</FullChargeCapacity><CycleCount>120</CycleCount></Battery></Batteries></BatteryReport>",
+                                 "<unattend xmlns=\"urn:schemas-microsoft-com:unattend\"><settings pass=\"oobeSystem\"><component name=\"Microsoft-Windows-Shell-Setup\"><UserAccounts><LocalAccounts><LocalAccount><Name>a</Name></LocalAccount></LocalAccounts></UserAccounts></component></settings></unattend>" } },
+                { "tool", new[] { "Published Name: oem12.inf\r\nOriginal Name: nvlddmkm.inf\r\nProvider Name: NVIDIA\r\nClass Name: Display\r\nDriver Version: 05/01/2026 32.0.15.6094\r\n\r\n",
+                                  "Name               Id                    Version      Available    Source\r\n-------------------------------------------------------------\r\n7-Zip              7zip.7zip             23.01        24.08        winget\r\n",
+                                  "List of devices attached\nR58M123 device product:a model:SM_A52 device:a52q transport_id:1\n",
+                                  "1024\t1700000000\t/sdcard/DCIM/a.jpg\n", "Total reclaimed space: 1.2GB", "Package Names: [\"a\",\"b\"]\nApp Sizes: [1,2]\n",
+                                  "Component Store (WinSxS) information:\r\nNumber of Reclaimable Packages : 3\r\nComponent Store Cleanup Recommended : Yes\r\n",
+                                  "C:\t1000\t2000\t3000\n", "2026-12-01 10:00:00, Error  SYSPRP Package Microsoft.X_1.0 was installed for a user, but not provisioned for all users.",
+                                  "TYPE TOTAL ACTIVE SIZE RECLAIMABLE\nImages 5 2 10.5GB 3.2GB (30%)\n", "S-1-5-21-1\tC:\\Users\\old\t2020-01-01\t123\n",
+                                  "AV\tWindows Defender\t397568\nWU\t2026-12-01\t0\tKB5095093\n", "Name\tPublisher\tVersion\nMicrosoft.App\tCN=Microsoft\t1.0\n" } },
+                { "http", new[] { "GET /?code=4/abc&state=xyz&scope=email HTTP/1.1", "GET /?error=access_denied HTTP/1.1" } },
+                { "netjson", new[] { "{\"tag_name\":\"v1.2.79\",\"html_url\":\"https://github.com/ed5747970/Elixar/releases/tag/v1.2.79\",\"assets\":[{\"name\":\"Elixar.zip\",\"browser_download_url\":\"https://github.com/x\",\"size\":5}]}",
+                                     "{\"installed\":{\"client_id\":\"1.apps.googleusercontent.com\",\"client_secret\":\"x\",\"redirect_uris\":[\"http://localhost\"]}}" } },
+                { "manifest", new[] { "version=1.2.79\nedition=private\nzip=Elixar.zip\nzip-sha256=" + new string('a', 64) + "\nexe-sha256=" + new string('b', 64) + "\n" } },
             };
             var targets = new List<Tuple<string, string, Action<string>>>
             {
@@ -291,10 +330,36 @@ namespace CDriveCleaner
                 Tuple.Create("menu entry", "cmd", (Action<string>)(s => { var e = new MenuEntry { Name = "x", Command = s, Program = s }; ContextMenus.RunsUserFile(e); ContextMenus.Judge(e); })),
                 Tuple.Create("Ollama fingerprint", "digest", (Action<string>)(s => { string b = AiModels.BlobName(s); if (b != null && (b.Length != 71 || b.IndexOfAny(new[] { '\\', '/', '.' }) >= 0)) throw new Exception("made a path: " + b); })),
                 Tuple.Create("fleet status", "json", (Action<string>)(s => { try { Fleet.Parse(s); } catch (ArgumentException) { } catch (InvalidOperationException) { } })),
+                // more parsers of outside text: Windows tools' output carries names other programs chose; a phone's output
+                // comes from the phone; the e-mail sign-in's local page can be called by any program; answer files are yours
+                Tuple.Create("scheduled task file", "xml", (Action<string>)(x => { try { Autostarts.ParseTask(x, @"\\x"); } catch (System.Xml.XmlException) { } })),   // an unreadable file: every caller skips it
+                Tuple.Create("battery report", "xml", (Action<string>)(x => { try { Battery.Parse(x); } catch (System.Xml.XmlException) { } })),   // an unreadable file: every caller skips it
+                Tuple.Create("answer file", "xml", (Action<string>)(x => { try { Unattend.Read(x); } catch (System.Xml.XmlException) { } })),   // an unreadable file: every caller skips it
+                Tuple.Create("task settings", "xml", (Action<string>)(x => { try { Automation.ParseTaskXml(x); } catch (System.Xml.XmlException) { } })),   // an unreadable file: every caller skips it
+                Tuple.Create("disk health", "tool", (Action<string>)(x => DiskHealth.Parse(x))),
+                Tuple.Create("driver list", "tool", (Action<string>)(x => { Drivers.Parse(x); Drivers.ParseHardware(x); })),
+                Tuple.Create("phone list", "tool", (Action<string>)(x => Adb.ParseDevices(x))),
+                Tuple.Create("phone storage", "tool", (Action<string>)(x => Android.ParseDiskStats(x, new Dictionary<string, long[]>()))),
+                Tuple.Create("phone files", "tool", (Action<string>)(x => Android.ParseStat(x))),
+                Tuple.Create("startup impact", "tool", (Action<string>)(x => StartupImpact.Parse(x))),
+                Tuple.Create("Store apps", "tool", (Action<string>)(x => StoreData.ParseList(x))),
+                Tuple.Create("app updates (winget)", "tool", (Action<string>)(x => WinGet.Parse(x))),
+                Tuple.Create("Docker space", "tool", (Action<string>)(x => Docker.ParseReclaimed(x))),
+                Tuple.Create("old accounts", "tool", (Action<string>)(x => OldAccounts.Parse(x))),
+                Tuple.Create("Sysprep log", "tool", (Action<string>)(x => Sysprep.ParseLog(x))),
+                Tuple.Create("component store", "tool", (Action<string>)(x => { int n; bool? r; SystemSpace.ParseAnalyze(x, out n, out r); SystemSpace.ParseShadow(x); })),
+                Tuple.Create("health facts", "tool", (Action<string>)(x => Health.Parse(x, new HealthFacts()))),
+                Tuple.Create("policy item rule", "name", (Action<string>)(x => ItemRule.Parse(x))),
+                Tuple.Create("Linux Docker", "tool", (Action<string>)(x => LxSystem.ParseDf(x))),
+                Tuple.Create("e-mail sign-in request", "http", (Action<string>)(x => GoogleAuth.ParseQuery(x))),
+                Tuple.Create("e-mail client file", "netjson", (Action<string>)(x => { string e; GoogleAuth.ParseClientFile(x, out e); })),
+                Tuple.Create("update: release", "netjson", (Action<string>)(x => { try { Updates.ParseRelease(x); } catch (ArgumentException) { } catch (InvalidOperationException) { } })),   // unreadable: "Could not check for updates"
+                Tuple.Create("update: tag", "name", (Action<string>)(x => Updates.ParseTag(x))),
+                Tuple.Create("update: manifest", "manifest", (Action<string>)(x => Updates.ParseManifest(x))),
 #if BUSINESS
                 Tuple.Create("Cure: error text", "err", (Action<string>)(s => CureProtocol.NoPaths(s))),
                 // what the server does with a PC's report: reading may fail (then "Not a report."), cleaning it never may
-                Tuple.Create("Cure: a PC's report", "json", (Action<string>)(s => { CureReport r = null; try { r = CureProtocol.Json().Deserialize<CureReport>(s); } catch (ArgumentException) { } catch (InvalidOperationException) { } if (r != null) CureProtocol.Clean(r); })),
+                Tuple.Create("Cure: a PC's report", "json", (Action<string>)(s => { CureReport r = null; try { r = CureProtocol.Json().Deserialize<CureReport>(s); } catch { } if (r != null) CureProtocol.Clean(r); })),   // the server answers any reading error with "Not a report."
 #endif
             };
             foreach (var t in targets)

@@ -53,7 +53,7 @@ namespace CDriveCleaner
         {
             reclaimablePackages = -1; recommended = null;
             var m = Regex.Match(text ?? "", @"Number of Reclaimable Packages\s*:\s*(\d+)", RegexOptions.IgnoreCase);
-            if (m.Success) reclaimablePackages = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+            if (m.Success) reclaimablePackages = Num.I(m.Groups[1].Value);   // -1: not a number we can read
             var r = Regex.Match(text ?? "", @"Component Store Cleanup Recommended\s*:\s*(Yes|No)", RegexOptions.IgnoreCase);
             if (r.Success) recommended = r.Groups[1].Value.Equals("Yes", StringComparison.OrdinalIgnoreCase);
         }

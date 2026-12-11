@@ -338,7 +338,7 @@ namespace CDriveCleaner
             {
                 var l = raw.Trim();
                 var m = Regex.Match(l, @"^(App|App Data|App Cache|Photos|Videos|Audio|Downloads|System|Other) Size: (\d+)$");
-                if (m.Success) { split.Add(new StorageSplit { Label = m.Groups[1].Value, Bytes = long.Parse(m.Groups[2].Value) }); continue; }
+                if (m.Success) { split.Add(new StorageSplit { Label = m.Groups[1].Value, Bytes = Math.Max(0, Num.L(m.Groups[2].Value)) }); continue; }
                 if (l.StartsWith("Package Names: ")) names = Regex.Matches(l, "\"([^\"]*)\"").Cast<Match>().Select(x => x.Groups[1].Value).ToArray();
                 else if (l.StartsWith("App Sizes: ")) app = Nums(l);
                 else if (l.StartsWith("App Data Sizes: ")) data = Nums(l);
