@@ -323,7 +323,7 @@ namespace CDriveCleaner
             string part = target + ".elixar-part";
             Action drop = () => { try { if (File.Exists(part)) { if (Win.IsWindows) SafeDelete.Delete(part); else File.Delete(part); } } catch { } };
             drop();
-            try { SafeFile.Copy(src, part); File.SetLastWriteTimeUtc(part, mtimeUtc); }
+            try { SafeFile.Copy(src, part, mtimeUtc); }   // the time is set through the copy's own handle
             catch { drop(); throw; }
             if (File.Exists(target)) MoveAside(target, versionsDir);
             SafeFile.MoveInto(part, Path.GetDirectoryName(target), Path.GetFileName(target));

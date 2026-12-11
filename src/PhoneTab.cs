@@ -208,7 +208,7 @@ namespace CDriveCleaner
                 using (var d = new FolderBrowserDialog { Description = "Where should copies from the phone go?", SelectedPath = PhoneDestRoot() })
                     if (d.ShowDialog(this) == DialogResult.OK) { phDest = d.SelectedPath; UpdatePhBig(); }
             };
-            btnOpen.Click += (o, e) => { try { Directory.CreateDirectory(PhoneDestRoot()); Shell.Open(PhoneDestRoot()); } catch { } };
+            btnOpen.Click += (o, e) => { try { SafeFile.MakeDir(PhoneDestRoot()); Shell.Open(PhoneDestRoot()); } catch { } };
             UpdatePhBig();
         }
 

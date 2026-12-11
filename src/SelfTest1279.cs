@@ -502,6 +502,56 @@ namespace CDriveCleaner
                 return null;
             });
 
+            Run(check, "Round 9: a folder is made with every folder above it held, so swapping one for a link at that moment fails and nothing is made elsewhere; a backup copy gets its time through its own handle", () =>
+            {
+                string top = Path.Combine(R, "mk-race"), target = Path.Combine(R, "mk-race-target");
+                foreach (var d in new[] { top, target }) if (Directory.Exists(d)) Directory.Delete(d, true);
+                Directory.CreateDirectory(Path.Combine(top, "a")); Directory.CreateDirectory(target);
+                string want = Path.Combine(top, "a", "b", "c.local");
+                string swapError = null;
+                SafeFile.MakeDirRaceForTest = next =>
+                {
+                    if (!next.EndsWith("c.local")) return;
+                    // the attack: move "a" away and put a link to another folder in its place
+                    try { Directory.Move(Path.Combine(top, "a"), Path.Combine(top, "a-moved")); }
+                    catch (Exception e) { swapError = e.GetType().Name; return; }
+                    try
+                    {
+                        if (Win.IsWindows) Sys.Run("cmd.exe", "/c mklink /J \"" + Path.Combine(top, "a") + "\" \"" + target + "\"", 10000);
+                        else Sys.Run("ln", "-s \"" + target + "\" \"" + Path.Combine(top, "a") + "\"", 5000);
+                    }
+                    catch { }
+                };
+                bool threw = false;
+                try { SafeFile.MakeDir(want); } catch (IOException) { threw = true; }
+                finally { SafeFile.MakeDirRaceForTest = null; }
+                bool leaked = Directory.Exists(Path.Combine(target, "b")) || Directory.Exists(Path.Combine(target, "b", "c.local"));
+                if (Win.IsWindows)
+                {
+                    if (swapError == null) return "the folder above could be swapped while it was held";
+                    if (threw || !Directory.Exists(want)) return "the folder wasn't made in its real place";
+                }
+                if (leaked && Win.IsWindows) return "a folder was made through the link";
+                // clean up (a link is removed as a link)
+                try { var l = Path.Combine(top, "a"); if (!Win.IsWindows && (File.GetAttributes(l) & FileAttributes.ReparsePoint) != 0) File.Delete(l); } catch { }
+                try { Directory.Delete(top, true); } catch { } try { Directory.Delete(target, true); } catch { }
+                // a copy's time, through its handle
+                string src = Path.Combine(R, "time-src.txt"), dst = Path.Combine(R, "time-dst.txt");
+                File.WriteAllText(src, "x"); if (File.Exists(dst)) File.Delete(dst);
+                var when = new DateTime(2020, 5, 6, 7, 8, 10, DateTimeKind.Utc);
+                SafeFile.Copy(src, dst, when);
+                if (Math.Abs((File.GetLastWriteTimeUtc(dst) - when).TotalSeconds) > 2) return "the copy's time: " + File.GetLastWriteTimeUtc(dst).ToString("s");
+                File.Delete(src); File.Delete(dst);
+                // a locked folder is still made and locked (and an existing one re-locked)
+                if (Win.IsWindows)
+                {
+                    string lk = Path.Combine(R, "lock-new", "inner");
+                    if (Directory.Exists(Path.Combine(R, "lock-new"))) Directory.Delete(Path.Combine(R, "lock-new"), true);
+                    if (!Locked.Lock(lk) || !Locked.IsLocked(lk)) return "a new folder wasn't locked: " + Locked.LockProblem(lk);
+                }
+                return null;
+            });
+
             Fuzz(R, check);
         }
 

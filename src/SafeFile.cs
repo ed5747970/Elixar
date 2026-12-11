@@ -37,6 +37,8 @@ namespace CDriveCleaner
         static extern bool GetFileInformationByHandleEx(SafeFileHandle h, int cls, out FILE_BASIC_INFO info, uint size);
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern bool SetFileInformationByHandle(SafeFileHandle h, int cls, ref FILE_DISPOSITION_INFO info, uint size);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool SetFileInformationByHandle(SafeFileHandle h, int cls, ref FILE_BASIC_INFO info, uint size);
         [DllImport("ntdll.dll")]
         static extern int NtSetInformationFile(SafeFileHandle h, out IO_STATUS_BLOCK iosb, IntPtr info, int length, int cls);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
@@ -86,14 +88,32 @@ namespace CDriveCleaner
         }
 
         // copies a file; the copy is checked to be complete
-        public static long Copy(string src, string dst)
+        public static long Copy(string src, string dst) { return Copy(src, dst, null); }
+
+        // ...and gives the copy this "changed" time, through its own handle (by name, afterwards, a link put in its place could
+        // pass the change to another file)
+        public static long Copy(string src, string dst, DateTime? writtenUtc)
         {
             using (var i = OpenRead(src))
             {
                 long n = i.Length;
                 try
                 {
-                    using (var o = CreateNew(dst)) { i.CopyTo(o, 1 << 20); o.Flush(true); if (o.Length != n) throw new IOException("the copy is a different size"); }
+                    using (var o = CreateNew(dst))
+                    {
+                        i.CopyTo(o, 1 << 20); o.Flush(true);
+                        if (o.Length != n) throw new IOException("the copy is a different size");
+                        if (writtenUtc.HasValue)
+                        {
+                            if (Win.IsWindows)
+                            {
+                                var bi = new FILE_BASIC_INFO { LastWriteTime = writtenUtc.Value.ToFileTimeUtc() };   // the rest 0: unchanged
+                                if (!SetFileInformationByHandle(o.SafeFileHandle, 0, ref bi, (uint)Marshal.SizeOf(typeof(FILE_BASIC_INFO))))
+                                    throw new IOException("couldn't set the copy's time (error " + Marshal.GetLastWin32Error() + ")");
+                            }
+                            else { o.Close(); File.SetLastWriteTimeUtc(dst, writtenUtc.Value); }
+                        }
+                    }
                 }
                 catch { try { SafeDelete.Delete(dst); } catch { } throw; }
                 return n;
@@ -169,14 +189,36 @@ namespace CDriveCleaner
         }
 
         // makes the folder (and the ones above it) and checks that no link was in the way
-        public static void MakeDir(string dir)
+        public static void MakeDir(string dir) { MakeDir(dir, null); }
+
+        // Windows: each missing folder is made while every folder above it is held open (none of them can be renamed or swapped
+        // for a link meanwhile), so the name can't be sent somewhere else between the check and the making. Checking first and
+        // then making by name left a moment in which another program could put a link in the way, and an administrator's
+        // "make this folder" would land in one of Windows' folders (a folder with a chosen name there is a known way in).
+        // rights: the new folders get them (null: inherited as usual).
+        public static Action<string> MakeDirRaceForTest;   // self-test: runs while the folders above are held
+        public static void MakeDir(string dir, System.Security.AccessControl.DirectorySecurity rights)
         {
-            // the part that already exists is checked first, so nothing is made through a link (only then the rest is made)
-            string have = Path.GetFullPath(dir);
-            while (have != null && !Directory.Exists(have)) have = Path.GetDirectoryName(have);
-            if (have != null && !SafeDelete.NoLinks(have)) throw InTheWay(dir);
-            Directory.CreateDirectory(dir);
-            if (!SafeDelete.NoLinks(dir)) throw InTheWay(dir);
+            string full = Path.GetFullPath(dir).TrimEnd('\\', '/');
+            if (!Win.IsWindows) { if (rights != null) Directory.CreateDirectory(full, rights); else Directory.CreateDirectory(full); return; }
+            var missing = new Stack<string>();
+            string have = full;
+            while (have != null && !Directory.Exists(have)) { missing.Push(have); have = Path.GetDirectoryName(have); }
+            if (have == null) throw new IOException("no folder above " + full + " exists");
+            if (!SafeDelete.NoLinks(have)) throw InTheWay(dir);
+            while (missing.Count > 0)
+            {
+                string next = missing.Pop();
+                using (var held = SafeDelete.HoldParents(next))
+                {
+                    if (held == null) throw InTheWay(next);
+                    if (MakeDirRaceForTest != null) MakeDirRaceForTest(next);
+                    if (rights != null) Directory.CreateDirectory(next, rights); else Directory.CreateDirectory(next);
+                    // something made it first a moment ago, as a link: refused
+                    if ((File.GetAttributes(next) & FileAttributes.ReparsePoint) != 0) throw InTheWay(next);
+                }
+            }
+            if (!SafeDelete.NoLinks(full)) throw InTheWay(dir);
         }
 
         // removes Windows' "downloaded from the internet" mark from a file

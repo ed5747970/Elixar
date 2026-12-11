@@ -232,21 +232,30 @@ namespace CDriveCleaner
             if (!Win.IsWindows) { Directory.CreateDirectory(dir); return !Lx.On || (Lx.Private(dir, true) && Lx.OwnedSafely(dir, true)); }   // Linux: only you can open it (0700), and not a link
             try
             {
-                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir, AdminOnly(usersRead));
+                if (!Directory.Exists(dir)) SafeFile.MakeDir(dir, AdminOnly(usersRead));   // made with every folder above held
                 else
                 {
                     var di = new DirectoryInfo(dir);
                     if ((di.Attributes & FileAttributes.ReparsePoint) != 0) return false;   // never lock through a link
                     if (!IsLocked(dir))
                     {
-                        if (OnlyAdminsMadeAnything(dir)) di.SetAccessControl(AdminOnly(usersRead));
+                        if (OnlyAdminsMadeAnything(dir))
+                        {
+                            // the rights are changed by name, so the folder and every folder above it are held meanwhile: none can be
+                            // swapped for a link that would send the change to one of Windows' folders
+                            using (var held = SafeDelete.HoldParents(Path.Combine(dir, "x")))
+                            {
+                                if (held == null || (new DirectoryInfo(dir).Attributes & FileAttributes.ReparsePoint) != 0) return false;
+                                di.SetAccessControl(AdminOnly(usersRead));
+                            }
+                        }
                         else
                         {
                             // someone else made it or put things in it: links or files planted inside can't be trusted,
                             // so it is set aside and a fresh folder is made
                             string aside = dir.TrimEnd('\\') + ".untrusted-" + DateTime.Now.ToString("yyyyMMddHHmmss");
                             try { Directory.Move(dir, aside); } catch { return false; }
-                            Directory.CreateDirectory(dir, AdminOnly(usersRead));
+                            SafeFile.MakeDir(dir, AdminOnly(usersRead));
                         }
                     }
                 }

@@ -441,7 +441,7 @@ namespace CDriveCleaner
                 try
                 {
                     bool usersLevel = i == 0 && parts.Count >= 2 && parts[0].Equals("Users", StringComparison.OrdinalIgnoreCase);
-                    if (acl) Directory.CreateDirectory(cur, usersLevel ? UsersAcl() : PrivateAcl(me)); else Directory.CreateDirectory(cur);
+                    SafeFile.MakeDir(cur, acl ? (usersLevel ? UsersAcl() : PrivateAcl(me)) : null);   // the folders above held meanwhile
                 }
                 catch (Exception e) { return cur + ": couldn't be made (" + e.Message + ")."; }
                 if (!SafeDelete.NoLinks(cur)) return cur + " is a link to another place.";
