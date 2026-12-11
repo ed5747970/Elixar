@@ -396,7 +396,8 @@ namespace CDriveCleaner
                         SafeDelete.DispositionExForTest = old;
                         bool gone;
                         try { gone = SafeDelete.Delete(hl); } finally { SafeDelete.DispositionExForTest = false; }
-                        if (File.GetAttributes(victim) != attrs) return (old ? "old Windows: " : "") + "the other name's file lost its attributes: " + File.GetAttributes(victim);
+                        // (making a second name sets the Archive flag: Windows' own doing, not the delete's)
+                        if ((File.GetAttributes(victim) & attrs) != attrs) return (old ? "old Windows: " : "") + "the other name's file lost its attributes: " + File.GetAttributes(victim);
                         if (!File.Exists(victim) || File.ReadAllText(victim) != "keep") return "the other name's file is gone";
                         if (!old && (!gone || File.Exists(hl))) return "the second name wasn't deleted";
                         if (old && (gone || !File.Exists(hl))) return "old Windows: deleted by clearing the shared attributes";
