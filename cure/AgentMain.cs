@@ -17,9 +17,16 @@ static class CureAgentMain
 
     static string Arg(string[] a, string name) { int i = Array.IndexOf(a, name); return i >= 0 && i + 1 < a.Length ? a[i + 1] : null; }
 
+    // kept tiny, so the pattern time limit is set before anything Run uses is prepared
     static int Main(string[] args)
     {
         CDriveCleaner.Install.RegexSafetyNet();   // before any text pattern exists: none can run longer than 5 seconds
+        return Run(args);
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static int Run(string[] args)
+    {
         // DLLs only from System32, and no folder links made without administrator rights (RedirectionGuard, Windows 11)
         CDriveCleaner.Install.HardenDllSearch();
         if (args.Contains("--service") || (args.Length == 0 && !Environment.UserInteractive))   // the service is started with --service; msiexec/Intune/SCCM run the install options without a desktop
