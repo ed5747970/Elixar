@@ -301,7 +301,7 @@ namespace CDriveCleaner
                 {
                     UserDirs.ProfileOverride = prof;
                     var locs = DashData.Build();
-                    foreach (var l in locs) DashData.Measure(l);
+                    DashData.MeasureAll(locs, null, null);   // several folders at once, at this thread's (low) priority
                     DashData.ComputeOwn(locs);
                     foreach (var l in locs.Where(x => x.Bytes.HasValue))
                     {

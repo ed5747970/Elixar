@@ -197,6 +197,7 @@ public static class Fs
             var work = new Stack<string>(); work.Push(top);
             long total = 0; int busy = 0; bool bad = false, topRead = false;
             var threads = new List<Thread>();
+            var priority = Thread.CurrentThread.Priority;   // helpers work at the caller's priority (the Cure Agent measures gently)
             Action loop = null;
             loop = () =>
             {
@@ -224,7 +225,7 @@ public static class Fs
                             foreach (var sd in subs) work.Push(sd);
                             if (work.Count > 1 && threads.Count < workers - 1)
                             {
-                                var t = new Thread(() => { try { loop(); } catch { lock (gate) { bad = true; Monitor.PulseAll(gate); } } }) { IsBackground = true, Name = "Elixar size" };
+                                var t = new Thread(() => { try { loop(); } catch { lock (gate) { bad = true; Monitor.PulseAll(gate); } } }) { IsBackground = true, Name = "Elixar size", Priority = priority };
                                 threads.Add(t); t.Start();
                             }
                         }
