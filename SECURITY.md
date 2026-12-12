@@ -18,8 +18,13 @@ Only the latest release gets security fixes. Elixar's "Check for updates" instal
 
 ## What Elixar does to stay safe
 
-- No telemetry, no listeners on the network, no third-party code libraries.
+- No telemetry and no third-party code libraries. Elixar for Private opens no network listener; in Elixar for Business,
+  only the Cure Server listens, and only on a PC where IT installs it (HTTPS, enrolled agents only).
 - Updates are checked with an RSA-3072 signature and SHA-256 hashes before anything runs.
 - Logs and email sign-ins are in folders only administrators can open.
 - On company PCs (joined to a domain or Microsoft Entra ID) the Phone, Sysprep and Email tools are off unless IT allows them.
+- Every file Elixar deletes, moves or changes as administrator is opened through a checked handle and never through a
+  link (a junction, symbolic link or second name of a file), and folders are made while every folder above them is held.
+- Every build runs about 380 self-tests on real Windows, including attacks with links and races, and a fuzz test that
+  gives each of Elixar's 41 readers of outside text thousands of broken inputs.
 - The full review: [audit-reports/BACKDOOR_AND_COMPROMISE_ASSESSMENT.md](audit-reports/BACKDOOR_AND_COMPROMISE_ASSESSMENT.md).

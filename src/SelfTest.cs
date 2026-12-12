@@ -948,21 +948,21 @@ namespace CDriveCleaner
                     var q = GoogleAuth.ParseQuery("GET /?state=st8&code=4%2F0Ab-x&scope=email HTTP/1.1");
                     Func<string, string> jwt = body => "eyJhbGciOiJSUzI1NiJ9." + GoogleAuth.B64Url(Encoding.UTF8.GetBytes(body)) + ".sig";
                     bool v1, v2, v3;
-                    string em = GoogleAuth.EmailFromIdToken(jwt("{\"iss\":\"https://accounts.google.com\",\"aud\":\"123-abc.apps.googleusercontent.com\",\"email\":\"elisar@gmail.com\",\"email_verified\":true}"), "123-abc.apps.googleusercontent.com", out v1);
+                    string em = GoogleAuth.EmailFromIdToken(jwt("{\"iss\":\"https://accounts.google.com\",\"aud\":\"123-abc.apps.googleusercontent.com\",\"email\":\"someone@example.com\",\"email_verified\":true}"), "123-abc.apps.googleusercontent.com", out v1);
                     string other = GoogleAuth.EmailFromIdToken(jwt("{\"iss\":\"https://accounts.google.com\",\"aud\":\"someone-else.apps.googleusercontent.com\",\"email\":\"x@gmail.com\",\"email_verified\":true}"), "123-abc.apps.googleusercontent.com", out v2);
                     string inj = GoogleAuth.EmailFromIdToken(jwt("{\"iss\":\"https://accounts.google.com\",\"aud\":\"123-abc.apps.googleusercontent.com\",\"email\":\"a@b.com\\r\\nBcc: c@d.com\",\"email_verified\":true}"), "123-abc.apps.googleusercontent.com", out v3);
-                    check(q["code"] == "4/0Ab-x" && q["state"] == "st8" && GoogleAuth.ParseQuery("POST /?code=1 HTTP/1.1").Count == 0 && em == "elisar@gmail.com" && v1 && other == null && inj == null,
+                    check(q["code"] == "4/0Ab-x" && q["state"] == "st8" && GoogleAuth.ParseQuery("POST /?code=1 HTTP/1.1").Count == 0 && em == "someone@example.com" && v1 && other == null && inj == null,
                           "Email: the sign-in answer is checked (right app, verified address, nothing extra slipped into it)");
                     string mdir = Path.Combine(root, "mail"); Directory.CreateDirectory(mdir);
                     GoogleAuth.OverrideDir = mdir;
-                    GoogleAuth.Save(new GoogleAuth.Account { Email = "elisar@gmail.com", Refresh = "1//refresh-secret", ClientId = "c", ClientSecret = "s", Since = DateTime.Now });
+                    GoogleAuth.Save(new GoogleAuth.Account { Email = "someone@example.com", Refresh = "1//refresh-secret", ClientId = "c", ClientSecret = "s", Since = DateTime.Now });
                     var back = GoogleAuth.Load();
                     byte[] raw = File.ReadAllBytes(Path.Combine(mdir, "account.dat"));
-                    check(back != null && back.Email == "elisar@gmail.com" && back.Refresh == "1//refresh-secret" && (!win || Encoding.UTF8.GetString(raw).IndexOf("refresh-secret", StringComparison.Ordinal) < 0),
+                    check(back != null && back.Email == "someone@example.com" && back.Refresh == "1//refresh-secret" && (!win || Encoding.UTF8.GetString(raw).IndexOf("refresh-secret", StringComparison.Ordinal) < 0),
                           "Email: the Google sign-in is stored encrypted for your Windows account" + (win ? "" : " (not on Windows: stored plain in the test)"));
                     GoogleAuth.OverrideDir = null;
-                    string mime = Mailer.Mime("elisar@gmail.com", "Weekly clean: freed 3.2 GB", "plain text", "<b>html</b>");
-                    check(mime.Contains("To: <elisar@gmail.com>") && mime.Contains("multipart/alternative") && mime.Contains("=?UTF-8?B?") && mime.Contains(Convert.ToBase64String(Encoding.UTF8.GetBytes("plain text"))) &&
+                    string mime = Mailer.Mime("someone@example.com", "Weekly clean: freed 3.2 GB", "plain text", "<b>html</b>");
+                    check(mime.Contains("To: <someone@example.com>") && mime.Contains("multipart/alternative") && mime.Contains("=?UTF-8?B?") && mime.Contains(Convert.ToBase64String(Encoding.UTF8.GetBytes("plain text"))) &&
                           !Mailer.Mime("a@b.com", "x\r\nBcc: evil@x.com", "t", "h").Contains("\r\nBcc:"), "Email: messages are built correctly and a subject can't add other recipients");
                     var items = Catalog.Build().Where(i => !i.Privacy).ToList();
                     foreach (var it in items) it.Size = it.Tier == Tier.Safe ? 700L << 20 : it.Tier == Tier.Review ? 2L << 30 : 0;
@@ -998,7 +998,7 @@ namespace CDriveCleaner
                     SpaceHistory.OverrideFile = hf2;
                     var sm2 = MailReports.Summary(40L << 30, 500L << 30, items, null, null);
                     SpaceHistory.OverrideFile = null;
-                    string mime2 = Mailer.Mime("elisar@gmail.com", sm2.Subject, sm2.Text(), sm2.Html(), sm2.Images);
+                    string mime2 = Mailer.Mime("someone@example.com", sm2.Subject, sm2.Text(), sm2.Html(), sm2.Images);
                     check(TrendChart.IsPng(png) && png.Length < 120000 && TrendChart.Png(tpts.Take(1).ToList(), DateTime.Today, 56) == null && sm2.Images.Count == 1 &&
                           sm2.Html().Contains("src=\"cid:chart0@elixar\"") && mime2.Contains("multipart/related") && mime2.Contains("Content-ID: <chart0@elixar>") && mime2.Contains("Content-Type: image/png"),
                           "Email: the weekly summary carries a space-trend chart made on this PC (" + (png == null ? 0 : png.Length / 1024) + " KB, inside the email, no web link)");
@@ -1013,7 +1013,7 @@ namespace CDriveCleaner
                     check(Gmail.SenderName("\"Amazon.com\" <store-news@amazon.com>") == "Amazon.com" && Gmail.SenderName("noreply@linkedin.com") == "linkedin.com" &&
                           Gmail.SenderName("<x@y.org>") == "y.org" && Gmail.SenderName("") == "(unknown)", "Email cleaning: shows who sends the most, by name");
                     GoogleAuth.OverrideDir = mdir;
-                    GoogleAuth.Save(new GoogleAuth.Account { Email = "elisar@gmail.com", Refresh = "1//x", ClientId = "c.apps.googleusercontent.com", ClientSecret = "s", Since = DateTime.Now, Scopes = acc2.Scopes });
+                    GoogleAuth.Save(new GoogleAuth.Account { Email = "someone@example.com", Refresh = "1//x", ClientId = "c.apps.googleusercontent.com", ClientSecret = "s", Since = DateTime.Now, Scopes = acc2.Scopes });
                     GoogleAuth.Forget();
                     var probe = Gmail.Categories()[0];
                     if (!win) Gmail.Scan(probe, System.Threading.CancellationToken.None);   // no internet in the test machine: must fail politely
