@@ -1,5 +1,6 @@
-// Interface language: English (built in), Hebrew and Arabic (right to left), Russian and Spanish. Text not in a table stays in English.
-// Hebrew covers every screen; Arabic, Russian and Spanish cover the main screens (LangMore.cs).
+// Interface language: English (built in) or Hebrew (right to left, every screen). Text not in the table stays in English.
+// (Arabic, Russian and Spanish were offered from 1.2.50 to 1.2.72 for the main screens; from 1.2.73 there are two languages, and a
+// PC set to one of those three shows English.)
 
 using System;
 using System.Collections.Generic;
@@ -11,11 +12,11 @@ namespace CDriveCleaner
 {
     public static partial class Lang
     {
-        public static readonly string[] Codes = { "en", "he", "ar", "ru", "es" };
+        public static readonly string[] Codes = { "en", "he" };
         public static string Code = "en";
         // Hebrew: the full translation (and Hebrew-only texts such as email reports); Rtl: the window runs right to left
         public static bool Hebrew { get { return Code == "he"; } set { Code = value ? "he" : Code == "he" ? "en" : Code; } }
-        public static bool Rtl { get { return Code == "he" || Code == "ar"; } }
+        public static bool Rtl { get { return Code == "he"; } }
         public static bool On { get { return Code != "en"; } }
         public static void Init(string lang) { Code = Codes.Contains(lang) ? lang : "en"; }
 
@@ -33,7 +34,7 @@ namespace CDriveCleaner
                     Dictionary<string, string> t;
                     if (tables.TryGetValue(c, out t)) return t;
                     building = new List<Tuple<Regex, Func<Match, string>>>();
-                    t = c == "he" ? BuildHebrew() : BuildMore(c);
+                    t = c == "he" ? BuildHebrew() : new Dictionary<string, string>();
                     patterns[c] = building; tables[c] = t;
                     return t;
                 }
@@ -57,7 +58,7 @@ namespace CDriveCleaner
             return s;
         }
 
-        // emails are written in Hebrew or English only (the other languages cover the window's main screens)
+        // emails are written in the window's language (Hebrew or English)
         public static string MailT(string s) { return Hebrew ? T(s) : s; }
 
         static void Pat(string re, Func<Match, string> f) { building.Add(Tuple.Create(new Regex("^" + re + "$", RegexOptions.Compiled), f)); }
@@ -97,14 +98,15 @@ namespace CDriveCleaner
         // a warning with Yes / No where No is the button Enter presses
         public static DialogResult BoxNo(IWin32Window owner, string text, string caption)
         {
-            return NiceBox.Show(owner, T(text), T(caption), MessageBoxButtons.YesNo, MessageBoxIcon.Warning, 1);
+            return NiceBox.Show(owner, NameText.NoOverrides(T(text)), NameText.NoOverrides(T(caption)), MessageBoxButtons.YesNo, MessageBoxIcon.Warning, 1);
         }
         public static DialogResult Box(IWin32Window owner, string text, string caption) { return Box(owner, text, caption, MessageBoxButtons.OK, MessageBoxIcon.None); }
 
         // Elixar's own pop-up (in the app's look and direction), with the text translated where known
         public static DialogResult Box(IWin32Window owner, string text, string caption, MessageBoxButtons b, MessageBoxIcon i)
         {
-            return NiceBox.Show(owner, On ? T(text) : text, On ? T(caption) : caption, b, i, 0);
+            // every pop-up: names from outside in it (an app, a file, a command) can't turn its text around before you decide
+            return NiceBox.Show(owner, NameText.NoOverrides(On ? T(text) : text), NameText.NoOverrides(On ? T(caption) : caption), b, i, 0);
         }
     }
 }

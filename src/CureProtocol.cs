@@ -124,12 +124,21 @@ namespace CDriveCleaner
         }
 
         // a folder or file path (which can hold a user name) becomes "<path>"; used for the error texts a PC reports
+        // Runs on the server too, on what a PC sent: only the start of the text is kept (at most 200 characters are shown, and the
+        // end of the text ends a path, so a cut path is still hidden) - a crafted text of thousands of spaces made the search
+        // take minutes. Each search has a time limit; past it, the text is left out.
         public static string NoPaths(string s)
         {
             if (string.IsNullOrEmpty(s)) return s ?? "";
-            s = System.Text.RegularExpressions.Regex.Replace(s, @"\\\\[^\s'""]+", "<path>");   // \\server\share\...
-            s = System.Text.RegularExpressions.Regex.Replace(s, @"(?i)[a-z]:\\[^'""\r\n]*?(?=['""]|\s*$|\s+\(|[,;]\s)", "<path>");
-            return System.Text.RegularExpressions.Regex.Replace(s, @"(?i)\b(?:users|home)[\\/][^\\/\s'""]+", "<path>");
+            if (s.Length > 1000) s = s.Substring(0, 1000);
+            var t = TimeSpan.FromMilliseconds(500);
+            try
+            {
+                s = System.Text.RegularExpressions.Regex.Replace(s, @"\\\\[^\s'""]+", "<path>", System.Text.RegularExpressions.RegexOptions.None, t);   // \\server\share\...
+                s = System.Text.RegularExpressions.Regex.Replace(s, @"(?i)[a-z]:\\[^'""\r\n]*?(?=['""]|\s*$|\s+\(|[,;]\s)", "<path>", System.Text.RegularExpressions.RegexOptions.None, t);
+                return System.Text.RegularExpressions.Regex.Replace(s, @"(?i)\b(?:users|home)[\\/][^\\/\s'""]+", "<path>", System.Text.RegularExpressions.RegexOptions.None, t);
+            }
+            catch (System.Text.RegularExpressions.RegexMatchTimeoutException) { return "(an error text that couldn't be checked, left out)"; }
         }
 
         static string Tier(string t) { return t == "safe" || t == "review" || t == "caution" || t == "critical" ? t : ""; }

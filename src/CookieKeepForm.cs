@@ -60,7 +60,7 @@ namespace CDriveCleaner
             };
             Shown += (o, e) =>
             {
-                Task.Factory.StartNew(() => { List<string> problems; var l = CookieKeep.Sites(out problems); return Tuple.Create(l, problems); }).ContinueWith(r => BeginInvoke(new Action(() =>
+                Task.Factory.StartNew(() => { List<string> problems; var l = CookieKeep.Sites(out problems); return Tuple.Create(l, problems); }).ContinueWith(r => { try { if (!IsDisposed && IsHandleCreated) BeginInvoke(new Action(() =>
                 {
                     if (IsDisposed) return;
                     if (r.IsFaulted) { status.Text = r.Exception.GetBaseException().Message; return; }
@@ -71,7 +71,7 @@ namespace CDriveCleaner
                     if (r.Result.Item2.Count > 0) status.Text += "  " + Lang.T("Not read: ") + string.Join("; ", r.Result.Item2) + " " + Lang.T("(close that browser and open this again)");
                     LoadedForTest = true;
                     if (Loaded != null) Loaded();
-                })));
+                })); } catch (InvalidOperationException) { } });   // closed before the list was ready
             };
         }
 

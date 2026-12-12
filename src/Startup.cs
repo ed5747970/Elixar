@@ -39,6 +39,7 @@ namespace CDriveCleaner
         };
 
         public static Src SourceOf(string id) { return Sources.First(s => s.Id == id); }
+        public static Src[] SourcesOverride;   // self-test: a key of its own instead of the real ones
 
         static string FolderOf(Src s)
         {
@@ -56,8 +57,21 @@ namespace CDriveCleaner
             return b;
         }
 
-        // the program a command line starts
+        // the program a command line starts. Never throws: the command comes from places any program you run can write to,
+        // and one that can't be a path (a "|" or "<" in it, say) must not stop the rest of the list from being read.
         public static string ExeOf(string command)
+        {
+            try { return ExeOfUnchecked(command); }
+            catch
+            {
+                string c = (command ?? "").Trim();
+                if (c.StartsWith("\"")) { int q = c.IndexOf('"', 1); return q > 1 ? c.Substring(1, q - 1) : c.Trim('"'); }
+                int sp = c.IndexOf(' ');
+                return sp > 0 ? c.Substring(0, sp) : c;
+            }
+        }
+
+        static string ExeOfUnchecked(string command)
         {
             string c = Environment.ExpandEnvironmentVariables((command ?? "").Trim());
             if (c.Length == 0) return "";
@@ -93,6 +107,10 @@ namespace CDriveCleaner
             string cmd = (e.Command ?? "").ToLowerInvariant();
             string exe = f.Substring(f.LastIndexOf('\\') + 1);
             if (e.Missing) { e.Flag = StartupFlag.Leftover; e.Why = "the program is gone; this entry does nothing and can be removed"; return; }
+            if (NameText.HasBidi(e.File) || NameText.HasBidi(e.Command) || NameText.HasBidi(e.Name))
+            {
+                e.Flag = StartupFlag.Danger; e.Why = "its name hides its real type with right-to-left letters - a trick of unwanted software"; return;
+            }
             if (ScriptHosts.Contains(exe))
             {
                 bool hidden = cmd.Contains(" -enc") || cmd.Contains("encodedcommand") || cmd.Contains("http://") || cmd.Contains("https://") ||
@@ -130,7 +148,7 @@ namespace CDriveCleaner
         {
             var list = new List<StartupEntry>();
             if (!Win.IsWindows) return list;
-            foreach (var s in Sources)
+            foreach (var s in SourcesOverride ?? Sources)
             {
                 try
                 {
@@ -149,7 +167,7 @@ namespace CDriveCleaner
                                 e.File = t[0]; e.Command = ("\"" + t[0] + "\" " + t[1]).Trim();
                             }
                             else { e.File = file; e.Command = file; }
-                            e.Missing = e.File.Length == 0 || !System.IO.File.Exists(e.File);
+                            e.Missing = e.File.Length == 0 || (!Sys.IsNetworkPath(e.File) && !System.IO.File.Exists(e.File));   /* a network path is never reached for */
                             list.Add(e);
                         }
                     }
@@ -162,10 +180,20 @@ namespace CDriveCleaner
                             foreach (var name in k.GetValueNames())
                             {
                                 if (name.Length == 0) continue;
-                                string cmd = (k.GetValue(name) ?? "").ToString();
-                                var e = new StartupEntry { Name = name, Command = cmd, Source = s.Id, Where = s.Label, ItemPath = name, File = ExeOf(cmd), Enabled = IsOn(ReadSwitch(s, name)) };
-                                e.Missing = e.File.Length == 0 || !System.IO.File.Exists(e.File);
-                                list.Add(e);
+                                // each entry on its own: one that can't be read (made so on purpose, perhaps) never hides the ones after it
+                                try
+                                {
+                                    string cmd = (k.GetValue(name) ?? "").ToString();
+                                    var e = new StartupEntry { Name = name, Command = cmd, Source = s.Id, Where = s.Label, ItemPath = name, File = ExeOf(cmd), Enabled = IsOn(ReadSwitch(s, name)) };
+                                    bool there = false;
+                                    try { there = Sys.IsNetworkPath(e.File) || System.IO.File.Exists(e.File); } catch { }
+                                    e.Missing = e.File.Length == 0 || !there;   /* a network path is never reached for */
+                                    list.Add(e);
+                                }
+                                catch
+                                {
+                                    list.Add(new StartupEntry { Name = name, Command = "", Source = s.Id, Where = s.Label, ItemPath = name, File = "", Missing = true });
+                                }
                             }
                         }
                     }

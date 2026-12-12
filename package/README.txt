@@ -1,4 +1,4 @@
-ELIXAR  (version 1.2.63)
+ELIXAR  (version 1.2.84)
 The cure for a cluttered PC
 Made by Elisar
 =======================
@@ -9,6 +9,19 @@ TWO EDITIONS
 - Elixar for Business (Elixar-Business.zip / Elixar-Business.msi): for IT -
   the Domain PCs tab with Cure Agent + Cure Server, no Sysprep tools
   (business license, see LICENSE).
+
+NEW IN 1.2.68
+- Growing fast (Elixar for Private): you choose what happens to an app's
+  folder that keeps growing: just tell me, cap its size (for example
+  over 20 GB, delete the oldest files down to 2 GB), delete files older
+  than N days, or ignore it. Never your files or Windows' folders, and
+  never programs.
+- The daily growing-folders check measures ProgramData and Windows first
+  and tells you when it can't finish.
+- A notice when C: loses 10 GB or more in a week, naming the folder.
+- SecureAPlus's stuck uploads (ProgramData\SecureAge Technology) are
+  recognised and explained.
+- Settings > Sounds: Elixar's own sounds (Potion), Windows' own, or none.
 
 NEW IN 1.2.67
 - Startup > Also starts by itself: scheduled tasks and services that apps
@@ -43,6 +56,123 @@ NEW IN 1.2.66
   rebuild when it is far too big (over 4 GB).
 - Tools > Old accounts: accounts nobody signed in to for 6 months on a
   shared PC. Nothing ticked, asks twice, Windows' own profile removal.
+
+NEW IN 1.2.84
+- Folders Elixar makes as administrator are made while every folder
+  above them is held, so another program can't swap one for a link
+  and have the folder made inside Windows' own folders.
+- A backup copy gets its date through its own handle.
+- The policy file importer is part of the fuzz test.
+
+NEW IN 1.2.83
+- Check round 8: the parallel folder-size count can't close Elixar on
+  an error, and its waiting helpers sleep instead of using the CPU.
+- A policy time written with another script's digits is refused, not
+  an error. The Cure Agent service keeps running after a failed round.
+- Three windows closed early can't act on late results; every text
+  pattern in Elixar has a 5-second limit.
+
+NEW IN 1.2.82
+- The dashboard measures several folders at a time: much faster the
+  first time on a PC with a very large Program Files or a slow disk,
+  with the same totals. A folder that takes long is named in the log.
+- Deleting a read-only file no longer changes its attributes first
+  (Windows skips read-only itself), so a second name of a Windows file
+  (a hard link) can't pass that change on.
+- Undo puts things back only from inside its own backup.
+- Earlier updates' downloads are cleaned after a day.
+- Uninstall removes Elixar's folder by name only when it is still
+  administrators-only, with no link in its path.
+
+NEW IN 1.2.81
+- A broken answer from GitHub during the update check (found by the
+  fuzz test on Windows) gives a clear message, not a format error.
+- Clearing the clipboard history (Win+V) says when Windows refused,
+  instead of reporting it cleared.
+- Windows 10 Pro, like Enterprise and Education, gets a warning you
+  can ignore (an organization can still buy security updates for it).
+- The end-of-support date is in Hebrew in the Hebrew app.
+
+NEW IN 1.2.80
+- Health warns when this Windows no longer gets security updates
+  (Windows 10; Windows 11 24H2 Home and Pro since 13 October 2026;
+  older versions), with a heads-up 60 days before. Windows Update
+  keeps "working" on such a PC, so this was easy to miss.
+- Security and bug round for 1.2.79: the permissions-log fix is no
+  longer assumed on Windows 11 26H1; the AI models window stays open
+  while models are moving; closing a window early can't crash Elixar;
+  Show files stops in a tree of empty folders; thousands of Ollama
+  models are counted quickly; Undo's Find waits for a pause in typing.
+
+NEW IN 1.2.79
+- Tools > System space: Point-in-time restore explained (Windows 11,
+  on by itself on 200 GB+ drives since July 2026, up to 2% of the
+  drive); Recall snapshots measured; the 2026 Windows permissions-log
+  bug detected. Elixar only shows these and opens Windows' settings.
+- Local AI models (Ollama, LM Studio, Hugging Face): sizes, models
+  downloaded twice, removal to Undo; old Ollama versions flagged.
+- Cleaner: "Show files..." lists what an item works on. Undo: Find.
+- AI code editors' caches (Cursor, Windsurf, Trae, Kiro).
+- Security: 40 parsers fuzzed on every build; crafted browser-database
+  logs refused (SQLite CVE-2026-119375); releases carry signed build
+  provenance. Check a download:
+    gh attestation verify Elixar.zip --repo ed5747970/Elixar
+
+NEW IN 1.2.78
+- Safety round for 1.2.77's new items: browser databases and the
+  cookie keep-list swap files all-or-nothing (a journal still in use
+  means nothing changes), need free room first, refuse special tables,
+  and keep SQLite's scratch work in memory. Undo removes a newer
+  journal when it puts an original back.
+- Unpacked driver installers: asks to close a running installer first.
+
+NEW IN 1.2.77
+- Cleaner: Browser databases, packed tighter (Chrome, Edge, Brave,
+  Firefox). History, icons and autofill take less space and open
+  faster. Nothing in them is removed; passwords and cookies are never
+  opened; the old files go to Undo.
+- Cleaner: unpacked driver installers (C:\NVIDIA, C:\AMD), Adobe media
+  cache, iPhone and iPad update files, Java cache.
+- Clipboard item also clears Windows' clipboard history (Win+V);
+  pinned items stay.
+
+NEW IN 1.2.76
+- Security: huge crafted texts from other programs (an app's name or
+  uninstall command, a phone's app list, a company PC's error report)
+  can't freeze Elixar or the Cure Server any more.
+- Cure Server: many slow network senders can't stall it; it answers
+  "busy" at once, and Windows' waits are short.
+- Games: a Steam file naming a folder outside its library is ignored.
+
+NEW IN 1.2.75
+- Security: checked against the December 2026 Windows Installer and
+  .NET Framework fixes, and the link tricks found in other cleaners
+  this year. A file with a second name (hard link) is never given new
+  attributes as administrator. Installer test copies hide the
+  enrollment token in installer logs, as the released one does.
+
+NEW IN 1.2.74
+- Security: checked against the holes made public in December 2026.
+  A narrow timing trick is closed: a folder swapped for a link in the
+  split second after Elixar checked it is always caught, so a delete,
+  shred or OneDrive "online-only" can never land on a Windows file or
+  another account's file. OneDrive "online-only" and the shredder now
+  change files through the same checked handle as every delete.
+
+NEW IN 1.2.73
+- Two languages: English and Hebrew. Arabic, Russian and Spanish are no
+  longer offered; a PC set to one of them shows English.
+- Faster scan (items are measured several at once) and new things to
+  clean: AMD and Intel shader caches, other apps built on Chromium,
+  browsers' website storage, more developer caches, game launchers, and
+  old installers in Downloads (to Undo first).
+- Security: every delete Elixar does as administrator goes by a checked
+  handle, never through a link put in place (checked against the
+  BleachBit and CCleaner attacks of 2026); names with hidden right-to-left
+  letters are shown as [?]; a crafted startup or menu entry can't hide
+  the others; the scheduled clean's log and the sites you stay signed in
+  to are readable by administrators only.
+- The full list is in the User Guide's version history (1.2.66 to 1.2.84).
 
 NEW IN 1.2.65
 - PC health: Ignore now sticks for an app whose name has a symbol in it

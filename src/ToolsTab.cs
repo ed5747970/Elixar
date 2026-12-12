@@ -35,6 +35,19 @@ namespace CDriveCleaner
             return t;
         }
         Label Title(string t) { return new Label { AutoSize = true, Font = new Font("Segoe UI Semibold", 14f), Text = t, Margin = new Padding(0, S(2), 0, S(2)) }; }
+        // the last column takes the rest of the width (long advice stays readable)
+        void FillLast(ListView l)
+        {
+            EventHandler fit = (o, e) =>
+            {
+                if (l.Columns.Count < 2) return;
+                int used = 0; for (int i = 0; i < l.Columns.Count - 1; i++) used += l.Columns[i].Width;
+                int w = l.ClientSize.Width - used - S(4);
+                if (w > S(160)) l.Columns[l.Columns.Count - 1].Width = w;
+            };
+            l.Resize += fit; l.HandleCreated += fit;
+        }
+        Label StatusNote() { var l = Note(""); l.Margin = new Padding(S(12), S(9), 0, 0); l.MaximumSize = new Size(S(800), 0); return l; }
         Label Note(string t) { return new Label { AutoSize = true, ForeColor = Color.DimGray, MaximumSize = new Size(S(1000), 0), Text = t, Margin = new Padding(S(1), 0, 0, S(8)) }; }
 
         void BuildTools()
@@ -51,8 +64,9 @@ namespace CDriveCleaner
             pageLeft = new TabPage("Leftovers") { BackColor = pageTools.BackColor };
             pageSysprep = new TabPage("Sysprep") { BackColor = pageTools.BackColor };
             BuildSpaceMap(); BuildTweaks(); BuildRepair(); BuildWipe(); BuildInstallers(); BuildAccounts();
+            BuildSecurityCheck(); BuildBackup(); BuildMenu(); BuildGames();
             if (LinuxUi) toolsTabs.TabPages.AddRange(new[] { pageMap, pageDups });   // the others are Windows' own
-            else toolsTabs.TabPages.AddRange(new[] { pageMap, pageDisk, pageDrivers, pageStartup, pageTweaks, pageSys, pageMove, pageDups, pageLeft, pageInst, pageAcct, pageRepair, pageWipe, pageSysprep, pageUndo }.Where(p => p != pageSysprep || !Edition.Business).ToArray());   // Elixar for Business has no Sysprep tools
+            else toolsTabs.TabPages.AddRange(new[] { pageMap, pageDisk, pageDrivers, pageStartup, pageSec, pageMenu, pageTweaks, pageSys, pageMove, pageGames, pageDups, pageLeft, pageInst, pageAcct, pageBackup, pageRepair, pageWipe, pageSysprep, pageUndo }.Where(p => p != pageSysprep || !Edition.Business).ToArray());   // Elixar for Business has no Sysprep tools
             pageTools.Controls.Add(toolsTabs);
             BuildDiskHealth(); BuildDrivers(); BuildStartup(); BuildSystemSpace(); BuildMove(); BuildDuplicates(); BuildLeftovers(); BuildSysprep(); BuildUndo();
             toolsTabs.SelectedIndexChanged += (o, e) => { OnToolsTab(); RefitText(); };
@@ -68,6 +82,10 @@ namespace CDriveCleaner
             else if (toolsTabs.SelectedTab == pageTweaks) RefreshTweaks();
             else if (toolsTabs.SelectedTab == pageSysprep) OnSysprepTab();
             else if (toolsTabs.SelectedTab == pageWipe) OnWipeTab();
+            else if (toolsTabs.SelectedTab == pageSec) OnSecurityTab();
+            else if (toolsTabs.SelectedTab == pageMenu && !menuLoaded) RefreshMenu();
+            else if (toolsTabs.SelectedTab == pageGames && !gameLoaded) RefreshGames();
+            else if (toolsTabs.SelectedTab == pageBackup) ShowBackupLast();
         }
 
         public void ShowTools(int inner) { tabs.SelectedTab = pageTools; toolsTabs.SelectedIndex = inner; OnToolsTab(); }
@@ -77,6 +95,10 @@ namespace CDriveCleaner
         public void ShowMove() { ShowTools(pageMove); }
         public void ShowRepair() { ShowTools(pageRepair); }
         public void ShowWipe() { ShowTools(pageWipe); }
+        public void ShowSecurityCheck() { ShowTools(pageSec); }
+        public void ShowBackup() { ShowTools(pageBackup); }
+        public void ShowMenu() { ShowTools(pageMenu); }
+        public void ShowGames() { ShowTools(pageGames); }
 
         // ================= Drivers =================
         Label drvHardware; Button btnDrvSelectFit;
@@ -302,7 +324,7 @@ namespace CDriveCleaner
             }, "Turn off reserved storage?\n\nThis frees about 7 GB. If a big Windows update later fails for lack of space, turn it back on here first.");
             SysButton(gRes, "Turn on", true, say => { say("  " + SystemSpace.SetReservedStorage(true)); UI(() => lblReserved.Text = "Reserved storage: " + SystemSpace.ReservedStorageState() + "."); });
 
-            var gShadow = Box("Restore points", out lblShadow, "Restore points let you undo system changes. Windows deletes the oldest ones automatically to stay under the limit you set here.");
+            var gShadow = Box("Restore points", out lblShadow, "Restore points let you undo system changes. Windows deletes the oldest ones automatically to stay under the limit you set here. Since mid-2026 this also holds Windows 11's Point-in-time restore (on by itself on drives of 200 GB or more: a full copy each day, kept 72 hours, up to 2% of the drive; it rolls back your own files too). Its own limit is in its settings.");
             SysButton(gShadow, "Check", false, say => ShowShadow(say));
             cmbShadow = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = S(90), Margin = new Padding(S(10), S(6), S(4), 0) };
             cmbShadow.Items.AddRange(new object[] { "5 GB", "10 GB", "15 GB", "5%", "10%" });
@@ -318,6 +340,18 @@ namespace CDriveCleaner
                 say(c == 0 ? "  Limit set to " + size + "." : "  Could not set the limit: " + o);
                 ShowShadow(say);
             });
+
+            SysButton(gShadow, "Point-in-time restore settings", false, say => { try { Shell.Open("ms-settings:recovery"); say("  Opened Settings > System > Recovery: Point-in-time restore is there."); } catch (Exception ex) { say("  " + ex.Message); } });
+
+            Label lblRecall;
+            var gRecall = Box("Recall snapshots", out lblRecall, "On Copilot+ PCs, Recall saves pictures of your screen. By default Windows lets them grow to its largest limit (up to 150 GB on a 1 TB drive). They are encrypted and only Windows can remove them: limit or delete them in Settings > Privacy & security > Recall & snapshots (it asks for Windows Hello).");
+            SysButton(gRecall, "Check", false, say => { long n = RecallSpace.Size(); string d = RecallSpace.Describe(n); say("  " + d); UI(() => lblRecall.Text = d); });
+            SysButton(gRecall, "Open Recall settings", false, say => { try { Shell.Open("ms-settings:privacy"); say("  Opened Settings > Privacy & security: choose Recall & snapshots."); } catch (Exception ex) { say("  " + ex.Message); } });
+
+            Label lblPerm;
+            var gPerm = Box("Windows permissions log", out lblPerm, "A 2026 Windows bug made the camera/microphone/location permissions log grow from a few MB to tens or hundreds of GB. Windows' update fixes it; deleting it by hand can break those permissions, so Elixar only checks it.");
+            SysButton(gPerm, "Check", false, say => { long n = PermissionsLogBug.Size(); string d = PermissionsLogBug.Describe(n); say("  " + d); UI(() => lblPerm.Text = d); });
+            SysButton(gPerm, "Open Windows Update", false, say => { try { Shell.Open("ms-settings:windowsupdate"); } catch (Exception ex) { say("  " + ex.Message); } });
 
             var gCompact = Box("Compact OS", out lblCompact, "Windows compresses its own files (about 2 GB on most PCs). Safe and reversible; can be slightly slower on very old PCs. Takes 10-20 minutes.");
             SysButton(gCompact, "Check", false, say => { string o = SystemSpace.CompactOsQuery(); say("  " + o.Replace("\n", " ").Trim()); UI(() => lblCompact.Text = o.Split('\n').LastOrDefault(l => l.Trim().Length > 0) ?? "Checked."); });
@@ -351,7 +385,7 @@ namespace CDriveCleaner
             }, "Rebuild the Windows Search index?\n\nWindows deletes the index and builds a new one in the background (an hour or a few). Until then, searching your files in Start is slower. Nothing of yours is deleted.");
             btnIdx.Visible = false;   // only when it is far too big
             SysButton(gIdx, "Open Indexing Options", false, say => { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Win.SystemExe("control.exe"), "srchadmin.dll") { UseShellExecute = false }); } catch (Exception ex) { say("  " + ex.Message); } });
-            flow.Controls.AddRange(new Control[] { gSxs, BuildHibernationBox(), gRes, gShadow, gCompact, gVhd, gIdx });
+            flow.Controls.AddRange(new Control[] { gSxs, BuildHibernationBox(), gRes, gShadow, gRecall, gPerm, gCompact, gVhd, gIdx, BuildAiModelsBox() });
             sysOut = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical, Font = new Font("Consolas", 9f), BackColor = SystemColors.Window };
             t.Controls.Add(Title("System space"), 0, 0); t.Controls.Add(flow, 0, 1); t.Controls.Add(sysOut, 0, 2);
             pageSys.Controls.Add(t);
@@ -544,7 +578,15 @@ namespace CDriveCleaner
             btnUndoDelete = MakeButton("Delete now");
             btnUndoOpen = MakeButton("Open folder");
             btnUndoRefresh = MakeButton("Refresh");
-            row.Controls.AddRange(new Control[] { btnUndoRestore, btnUndoDelete, btnUndoOpen, btnUndoRefresh });
+            // find one file among many: matches what was removed (its name) or any path in it
+            undoSearch = new TextBox { Width = S(220), Margin = new Padding(S(16), S(6), 0, 0) };
+            var lblFind = new Label { AutoSize = true, Text = "Find:", Margin = new Padding(S(16), S(9), 0, 0) };
+            row.Controls.AddRange(new Control[] { btnUndoRestore, btnUndoDelete, btnUndoOpen, btnUndoRefresh, lblFind, undoSearch });
+            // a big Undo (a cache clean keeps every file's path) is searched once typing pauses, not on every key
+            var undoTyping = new System.Windows.Forms.Timer { Interval = 250 };
+            undoTyping.Tick += (o, e) => { undoTyping.Stop(); FillUndo(); };
+            undoSearch.TextChanged += (o, e) => { undoTyping.Stop(); undoTyping.Start(); };
+            undoSearch.Disposed += (o, e) => undoTyping.Dispose();
             t.Controls.Add(Title("Undo"), 0, 0); t.Controls.Add(undoStatus, 0, 1); t.Controls.Add(undoList, 0, 2); t.Controls.Add(row, 0, 3);
             pageUndo.Controls.Add(t);
             undoList.SelectedIndexChanged += (o, e) => UpdateUndoButtons();
@@ -560,6 +602,7 @@ namespace CDriveCleaner
                 {
                     int n = t2.IsFaulted ? 0 : t2.Result;
                     Log("Undo: restored " + n + " of " + b.Items.Count + " from \"" + b.Label + "\".");
+                    if (n > 0) { Sounds.Play(Snd.Undo); NiceBox.NoSoundOnce = true; }
                     Lang.Box(this, "Restored " + n + " of " + b.Items.Count + ".", "Elixar", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     RefreshUndo();
                 }));
@@ -583,14 +626,26 @@ namespace CDriveCleaner
             btnUndoRestore.Enabled = sel && !testMode; btnUndoDelete.Enabled = sel && !testMode; btnUndoOpen.Enabled = sel;
         }
 
+        TextBox undoSearch;
+        List<UndoBatch> undoAll = new List<UndoBatch>();
         public void RefreshUndo()
         {
             Task.Factory.StartNew(() => Quarantine.List()).ContinueWith(t => UI(() =>
             {
+                undoAll = t.IsFaulted ? new List<UndoBatch>() : t.Result;
+                FillUndo();
+                if (UndoDone != null) UndoDone();
+            }));
+        }
+
+        void FillUndo()
+        {
+            {
+                string q = undoSearch == null ? "" : undoSearch.Text.Trim();
+                var shown = undoAll.Where(b => Quarantine.Matches(b, q)).ToList();
                 undoList.BeginUpdate();
                 undoList.Items.Clear();
-                if (!t.IsFaulted)
-                    foreach (var b in t.Result)
+                    foreach (var b in shown)
                     {
                         var lvi = new ListViewItem(b.Time.ToString("d MMM yyyy HH:mm")) { Tag = b, ToolTipText = string.Join("\n", b.Items.Select(i => i[1]).Take(15)) };
                         lvi.SubItems.Add(b.Label);
@@ -598,15 +653,18 @@ namespace CDriveCleaner
                         int d = b.DaysLeft();
                         lvi.SubItems.Add(d <= 0 ? "today" : d == 1 ? "1 day" : d + " days");
                         lvi.SubItems.Add(b.Dir);
+                        if (q.Length > 0) { var hit = b.Items.Select(i => i[1]).FirstOrDefault(p => p.IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0); if (hit != null) lvi.ToolTipText = hit + "\n\n" + lvi.ToolTipText; }
                         undoList.Items.Add(lvi);
                     }
                 undoList.EndUpdate();
                 int n = undoList.Items.Count;
-                undoStatus.Text = n == 0 ? "Nothing in Undo. Files you remove are kept here for " + TidyPrefs.Load().UndoDays + " days, Caution items and drivers for " + Quarantine.KeepDays + " days."
-                    : n + (n == 1 ? " item, " : " items, ") + Fs.Fmt(t.Result.Sum(b => b.Bytes)) + " in total. Each is deleted for good when its time runs out (see the last columns). Select one to restore it.";
+                if (q.Length > 0)
+                    undoStatus.Text = n == 0 ? "Nothing in Undo matches \"" + q + "\"." : n + " of " + undoAll.Count + " match \"" + q + "\" (by name or by a file in them). Select one to restore it.";
+                else
+                    undoStatus.Text = n == 0 ? "Nothing in Undo. Files you remove are kept here for " + TidyPrefs.Load().UndoDays + " days, Caution items and drivers for " + Quarantine.KeepDays + " days."
+                        : n + (n == 1 ? " item, " : " items, ") + Fs.Fmt(undoAll.Sum(b => b.Bytes)) + " in total. Each is deleted for good when its time runs out (see the last columns). Select one to restore it.";
                 UpdateUndoButtons();
-                if (UndoDone != null) UndoDone();
-            }));
+            }
         }
     }
 }

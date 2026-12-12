@@ -44,6 +44,26 @@ namespace CDriveCleaner
             return list;
         }
 
+        // Each place with several folders read at once (Fs.SizeOfParallel): on a cold or slow disk every folder is a wait
+        // (a new cloud PC took 10 minutes for Program Files one folder after another). Same totals as one at a time.
+        public static int Parallelism = 8;
+        public static void MeasureAll(List<DashLoc> locs, Action<string> now, Action<string> slow)
+        {
+            foreach (var d in locs)
+            {
+                if (now != null) now(d.Name);
+                var w = System.Diagnostics.Stopwatch.StartNew();
+                try
+                {
+                    if (!d.OnC) { d.Bytes = null; continue; }
+                    bool exists = File.Exists(d.Path) || Directory.Exists(d.Path);
+                    d.Bytes = exists ? (long?)Fs.SizeOfParallel(d.Path, Parallelism) : null;
+                }
+                catch { d.Bytes = null; }
+                if (slow != null && w.Elapsed.TotalSeconds >= 20) slow(d.Name + " " + (int)w.Elapsed.TotalSeconds + " s");
+            }
+        }
+
         public static void Measure(DashLoc d)
         {
             if (!d.OnC) { d.Bytes = null; return; }

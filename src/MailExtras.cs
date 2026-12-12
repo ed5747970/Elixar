@@ -89,8 +89,19 @@ namespace CDriveCleaner
     // Elixar's log sits in a folder every account on this PC can read: email addresses are shortened before they get there
     public static class Redact
     {
-        static readonly System.Text.RegularExpressions.Regex Address = new System.Text.RegularExpressions.Regex(@"([A-Za-z0-9])[A-Za-z0-9._%+\-]*@([A-Za-z0-9\-]+)((?:\.[A-Za-z0-9\-]+)+)");
-        public static string Emails(string s) { return string.IsNullOrEmpty(s) || s.IndexOf('@') < 0 ? s : Address.Replace(s, "$1***@$2$3"); }
+        // Every log line goes through this, and log lines hold text from outside (a startup command, a file name). With no
+        // limits, a long run of name characters before an "@" took the matcher seconds per line (30 000 characters: 24 s), so
+        // each part has the length an email address can really have (64 before the @, 63 per name between dots), and a
+        // time limit stands behind that: past it, the line is left out.
+        static readonly System.Text.RegularExpressions.Regex Address = new System.Text.RegularExpressions.Regex(
+            @"([A-Za-z0-9])[A-Za-z0-9._%+\-]{0,63}@([A-Za-z0-9\-]{1,63})((?:\.[A-Za-z0-9\-]{1,63}){1,8})",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
+        public static string Emails(string s)
+        {
+            if (string.IsNullOrEmpty(s) || s.IndexOf('@') < 0) return s;
+            try { return Address.Replace(s, "$1***@$2$3"); }
+            catch (System.Text.RegularExpressions.RegexMatchTimeoutException) { return "(a line with an email address in it, left out)"; }
+        }
     }
 
     // a small chart of free space on C:, drawn on this PC, for the weekly summary email

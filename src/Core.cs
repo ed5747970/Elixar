@@ -21,8 +21,37 @@ namespace CDriveCleaner
 {
     public enum Tier { Safe, Review, Caution }
 
+    // Names that come from outside (a file, a program, an extension) shown as plain text. Right-to-left control letters
+    // reorder what you see: "invoice\u202Efdp.exe" shows as "invoiceexe.pdf". They are shown as [?], and the checks
+    // treat a name that has them as a trick.
+    public static class NameText
+    {
+        public static bool IsBidi(char c) { return (c >= '\u202A' && c <= '\u202E') || (c >= '\u2066' && c <= '\u2069') || c == '\u200E' || c == '\u200F' || c == '\u061C'; }
+        public static bool HasBidi(string s) { return !string.IsNullOrEmpty(s) && s.Any(IsBidi); }
+
+        // for whole messages: only the letters that reorder text around them (embeddings, overrides, isolates) become [?];
+        // the plain left-to-right / right-to-left marks stay, the Hebrew texts use them
+        public static bool IsOverride(char c) { return (c >= '\u202A' && c <= '\u202E') || (c >= '\u2066' && c <= '\u2069'); }
+        public static string NoOverrides(string s)
+        {
+            if (string.IsNullOrEmpty(s) || !s.Any(IsOverride)) return s;
+            var sb = new System.Text.StringBuilder(s.Length + 8);
+            foreach (char c in s) sb.Append(IsOverride(c) ? "[?]" : c.ToString());
+            return sb.ToString();
+        }
+        public static string Plain(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return s ?? "";
+            var sb = new System.Text.StringBuilder(s.Length);
+            foreach (char c in s) sb.Append(IsBidi(c) ? "[?]" : char.IsControl(c) ? " " : c.ToString());
+            return sb.ToString();
+        }
+    }
+
     public class CleanItem
     {
+        // the folders or files this item works in, for "Show files" (null: the Where folder, if it is one)
+        public Func<System.Collections.Generic.IEnumerable<string>> Paths;
         public string Name;
         public Tier Tier;
         public bool DefaultOn;
@@ -34,12 +63,22 @@ namespace CDriveCleaner
         public long Size;
         public bool SizeUnknown;
         public bool Privacy;               // traces of what you did, not disk space
+        public bool PerAccount;            // in each Windows account's own folders, though "Where" doesn't show the path (Business: measured in every account)
         public string RootScript;          // Linux: fixed commands run as root after one password prompt (null: runs as you)
         public string Drive;               // "D:" for items on another drive (null: C: and the system)
     }
 
     // ---------------- file helpers ----------------
-    public static class Fs
+    // Numbers read from outside text (a tool's output, a phone, a mail server): \d in a pattern also matches digits of other
+// scripts, and a long run overflows - Parse threw on both (found by fuzzing). These never throw: -1 when it isn't a number.
+public static class Num
+{
+    public static long L(string s) { long v; return long.TryParse(s, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out v) ? v : -1; }
+    public static int I(string s) { int v; return int.TryParse(s, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out v) ? v : -1; }
+    public static double D(string s) { double v; return double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v) ? v : -1; }
+}
+
+public static class Fs
     {
         public static long SizeOf(string path)
         {
@@ -52,6 +91,7 @@ namespace CDriveCleaner
                 if ((new DirectoryInfo(path).Attributes & FileAttributes.ReparsePoint) != 0) return 0;
             }
             catch { return 0; }
+            if (Win.IsWindows) { long fast = FastSize(path); if (fast >= 0) return fast; }
 
             long total = 0;
             var stack = new Stack<string>();
@@ -75,6 +115,153 @@ namespace CDriveCleaner
                 catch { }
             }
             return total;
+        }
+
+        // ---- the same count, the fast way (Windows): one call per batch of names, with sizes and attributes, no short names ----
+        // WIN32_FIND_DATAW exactly: its times are two 4-byte halves each (a "long" there would move every field after it
+        // by 4 bytes, and the names with it)
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct FindData
+        {
+            public uint Attributes; public uint CreatedLo, CreatedHi, AccessedLo, AccessedHi, WrittenLo, WrittenHi; public uint SizeHigh, SizeLow, Reserved0, Reserved1;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string Name;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)] public string ShortName;
+        }
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern IntPtr FindFirstFileExW(string name, int infoLevel, out FindData data, int searchOp, IntPtr filter, int flags);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool FindNextFileW(IntPtr h, out FindData data);
+        [DllImport("kernel32.dll")] static extern bool FindClose(IntPtr h);
+        public static bool FastSizeOff;   // self-test: compare with the plain way
+        // self-test: the layout Windows writes into (592 bytes, the name at byte 44)
+        public static bool FindDataLayoutOk() { return Marshal.SizeOf(typeof(FindData)) == 592 && Marshal.OffsetOf(typeof(FindData), "Name").ToInt32() == 44; }
+        // -1: couldn't (the plain way is used then)
+        public static long FastSize(string path)
+        {
+            if (FastSizeOff) return -1;
+            try
+            {
+                long total = 0;
+                var stack = new Stack<string>(); stack.Push(Path.GetFullPath(path).TrimEnd('\\'));
+                bool first = true;
+                while (stack.Count > 0)
+                {
+                    string dir = stack.Pop();
+                    // always the \\?\ form: no 260-character limit, and a name is taken as it is (without it Windows drops a
+                    // trailing dot or space, so "abc." would be read as a different folder "abc")
+                    string q = (!dir.StartsWith(@"\\?\") ? (dir.StartsWith(@"\\") ? @"\\?\UNC\" + dir.Substring(2) : @"\\?\" + dir) : dir) + "\\*";
+                    FindData d;
+                    IntPtr h = FindFirstFileExW(q, 1 /* basic: no short names */, out d, 0, IntPtr.Zero, 2 /* large fetch */);
+                    if (h == new IntPtr(-1)) { if (first) return -1; continue; }   // the top one can't be read: the plain way decides
+                    first = false;
+                    try
+                    {
+                        do
+                        {
+                            if (d.Name == "." || d.Name == "..") continue;
+                            // a name that can't be one (empty, or with a separator in it) means the listing wasn't read right:
+                            // stop and let the plain way count (never go round the same folder again)
+                            if (string.IsNullOrEmpty(d.Name) || d.Name.IndexOf('\\') >= 0 || d.Name.IndexOf('/') >= 0) return -1;
+                            if ((d.Attributes & 0x10) != 0)   // a folder: never through a junction or link (nothing counted twice)
+                            {
+                                if ((d.Attributes & 0x400) == 0) stack.Push(dir + "\\" + d.Name);
+                            }
+                            else total += ((long)d.SizeHigh << 32) | d.SizeLow;
+                        }
+                        while (FindNextFileW(h, out d));
+                    }
+                    finally { FindClose(h); }
+                }
+                return total;
+            }
+            catch { return -1; }
+        }
+
+        // The same count as SizeOf, with several folders read at once (any folder, at any depth, goes to whichever worker is
+        // free). On a cold or slow disk every folder is a wait, and one giant folder (a few hundred thousand files) took minutes
+        // one by one. Windows only, with the fast listing; anything else (or a listing that looks wrong) is the plain SizeOf.
+        public static long SizeOfParallel(string path, int workers)
+        {
+            if (!Win.IsWindows || FastSizeOff || MinAgeDays > 0 || workers <= 1) return SizeOf(path);
+            string top;
+            try
+            {
+                if (File.Exists(path)) return new FileInfo(path).Length;
+                if (!Directory.Exists(path)) return 0;
+                if ((new DirectoryInfo(path).Attributes & FileAttributes.ReparsePoint) != 0) return 0;
+                top = Path.GetFullPath(path).TrimEnd('\\');
+            }
+            catch { return 0; }
+            // workers wait (asleep) for folders to read; a new one starts only when more than one folder is waiting, so a small
+            // folder is read on this thread alone. Any error in a worker: the plain way counts (never a crash).
+            var gate = new object();
+            var work = new Stack<string>(); work.Push(top);
+            long total = 0; int busy = 0; bool bad = false, topRead = false;
+            var threads = new List<Thread>();
+            var priority = Thread.CurrentThread.Priority;   // helpers work at the caller's priority (the Cure Agent measures gently)
+            Action loop = null;
+            loop = () =>
+            {
+                var subs = new List<string>();
+                while (true)
+                {
+                    string dir;
+                    lock (gate)
+                    {
+                        while (work.Count == 0 && busy > 0 && !bad) Monitor.Wait(gate);
+                        if (work.Count == 0 || bad) { Monitor.PulseAll(gate); return; }
+                        dir = work.Pop(); busy++;
+                    }
+                    subs.Clear();
+                    long bytes = 0; int r = 0;
+                    try { r = ListDir(dir, subs, out bytes); } catch { r = -1; }
+                    lock (gate)
+                    {
+                        busy--;
+                        if (r < 0) bad = true;                        // a name that can't be one, or an error: the plain way counts
+                        else if (r > 0)
+                        {
+                            if (dir == top) topRead = true;
+                            total += bytes;
+                            foreach (var sd in subs) work.Push(sd);
+                            if (work.Count > 1 && threads.Count < workers - 1)
+                            {
+                                var t = new Thread(() => { try { loop(); } catch { lock (gate) { bad = true; Monitor.PulseAll(gate); } } }) { IsBackground = true, Name = "Elixar size", Priority = priority };
+                                threads.Add(t); t.Start();
+                            }
+                        }
+                        Monitor.PulseAll(gate);
+                    }
+                }
+            };
+            try { loop(); } catch { lock (gate) { bad = true; Monitor.PulseAll(gate); } }
+            Thread[] all; lock (gate) all = threads.ToArray();
+            foreach (var t in all) t.Join();
+            if (bad || !topRead) return SizeOf(path);   // the top one can't be read this way: the plain way decides
+            return total;
+        }
+
+        // one folder, the fast way: 1 = read (its files' bytes and its real subfolders), 0 = can't be read, -1 = a name that
+        // can't be one (the listing wasn't read right)
+        static int ListDir(string dir, List<string> subs, out long bytes)
+        {
+            bytes = 0;
+            string q = (!dir.StartsWith(@"\\?\") ? (dir.StartsWith(@"\\") ? @"\\?\UNC\" + dir.Substring(2) : @"\\?\" + dir) : dir) + "\\*";
+            FindData d;
+            IntPtr h = FindFirstFileExW(q, 1 /* basic: no short names */, out d, 0, IntPtr.Zero, 2 /* large fetch */);
+            if (h == new IntPtr(-1)) return 0;
+            try
+            {
+                do
+                {
+                    if (d.Name == "." || d.Name == "..") continue;
+                    if (string.IsNullOrEmpty(d.Name) || d.Name.IndexOf('\\') >= 0 || d.Name.IndexOf('/') >= 0) return -1;
+                    if ((d.Attributes & 0x10) != 0) { if ((d.Attributes & 0x400) == 0) subs.Add(dir + "\\" + d.Name); }   // never through a link
+                    else bytes += ((long)d.SizeHigh << 32) | d.SizeLow;
+                }
+                while (FindNextFileW(h, out d));
+            }
+            finally { FindClose(h); }
+            return 1;
         }
 
         public static string[] Children(string dir, string pattern)
@@ -311,6 +498,16 @@ namespace CDriveCleaner
                 ChangeLog.Command(exe, args, r, code);
                 return r;
             }
+        }
+
+        // on another computer: \\server\share, //server/share, \\?\UNC\..., or a device path that can lead anywhere (\\.\, \\?\GLOBALROOT)
+        public static bool IsNetworkPath(string p)
+        {
+            p = (p ?? "").Trim().Trim('"');
+            if (p.StartsWith("//")) return true;
+            if (!p.StartsWith(@"\\")) return false;
+            if (System.Text.RegularExpressions.Regex.IsMatch(p, @"^\\\\\?\\[A-Za-z]:\\")) return false;   // \\?\C:\... is a long local path
+            return true;
         }
 
         // a PowerShell string literal: PowerShell also ends a '...' string at the curly quotes, so those are doubled too

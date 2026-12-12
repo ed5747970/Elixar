@@ -119,7 +119,7 @@ namespace CDriveCleaner
         public static long MeasureProtected(string path)
         {
             if (!Directory.Exists(path)) return 0;
-            long n = 0; BackupRights.With(() => n = Measure(path), null); return n;
+            long n = 0; BackupRights.ReadWith(() => n = Measure(path)); return n;
         }
 
         public static void Remove(string label, string path, Action<string> log)
@@ -167,15 +167,21 @@ namespace CDriveCleaner
             finally { CloseHandle(tok); }
         }
 
-        public static void With(Action work, Action<string> log)
+        public static void With(Action work, Action<string> log) { With(work, log, true); }
+        // only for reading (counting what's there): the right to write anywhere stays off. The rights are the whole program's,
+        // and other items are counted at the same time (1.2.72), so counting never switches on more than it needs.
+        public static void ReadWith(Action work) { With(work, null, false); }
+        public static bool RestoreOnForTest;   // self-test: what was switched on while the work ran
+        static void With(Action work, Action<string> log, bool write)
         {
-            if (!Win.IsWindows) { work(); return; }
+            if (!Win.IsWindows) { RestoreOnForTest = write; work(); return; }
             lock (gate)
             {
-                bool b = Set("SeBackupPrivilege", true), r = Set("SeRestorePrivilege", true);
+                RestoreOnForTest = write;
+                bool b = Set("SeBackupPrivilege", true), r = !write || Set("SeRestorePrivilege", true);
                 if (!(b && r) && log != null) log("  Windows' backup rights aren't available (Elixar isn't running as administrator?): protected files stay.");
                 try { work(); }
-                finally { Set("SeBackupPrivilege", false); Set("SeRestorePrivilege", false); }
+                finally { Set("SeBackupPrivilege", false); if (write) Set("SeRestorePrivilege", false); }
             }
         }
     }
@@ -435,7 +441,7 @@ namespace CDriveCleaner
                 try
                 {
                     bool usersLevel = i == 0 && parts.Count >= 2 && parts[0].Equals("Users", StringComparison.OrdinalIgnoreCase);
-                    if (acl) Directory.CreateDirectory(cur, usersLevel ? UsersAcl() : PrivateAcl(me)); else Directory.CreateDirectory(cur);
+                    SafeFile.MakeDir(cur, acl ? (usersLevel ? UsersAcl() : PrivateAcl(me)) : null);   // the folders above held meanwhile
                 }
                 catch (Exception e) { return cur + ": couldn't be made (" + e.Message + ")."; }
                 if (!SafeDelete.NoLinks(cur)) return cur + " is a link to another place.";
@@ -512,12 +518,21 @@ namespace CDriveCleaner
             try
             {
                 string vdf = Path.Combine(Path.Combine(steamPath, "steamapps"), "libraryfolders.vdf");
-                if (File.Exists(vdf))
+                if (File.Exists(vdf) && new FileInfo(vdf).Length < (4 << 20))   // Steam's folder is open to everyone: a real one is small
                     foreach (Match m in VdfPair.Matches(File.ReadAllText(vdf)))
                         if (m.Groups["k"].Value == "path") libs.Add(m.Groups["v"].Value.Replace("\\\\", "\\"));
             }
             catch { }
             return libs.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        static readonly char[] BadNameChars = Path.GetInvalidFileNameChars().Concat(new[] { '<', '>', '"', '|', '?', '*' }).Concat(Enumerable.Range(0, 32).Select(i => (char)i)).Distinct().ToArray();
+        public static bool PlainFolderName(string dir)
+        {
+            // one plain name: no folder separators, "..", or characters Windows doesn't allow in a name (those made Path.Combine
+            // throw - found by fuzzing: a crafted Steam file stopped the Games list)
+            return !string.IsNullOrEmpty(dir) && dir.Length <= 255 && dir.IndexOfAny(new[] { '\\', '/', ':' }) < 0 && dir.IndexOfAny(BadNameChars) < 0
+                && dir.Trim().Trim('.').Length > 0 && !dir.Contains("..");
         }
 
         public static SteamGame ParseManifest(string acfText, string library)
@@ -532,7 +547,7 @@ namespace CDriveCleaner
             }
             if (name == null || dir == null) return null;
             // the folder name comes from a file any program can change: one plain name, nothing that climbs out of the library
-            if (dir.Length == 0 || dir.IndexOfAny(new[] { '\\', '/', ':' }) >= 0 || dir.Trim().Trim('.').Length == 0 || dir.Contains("..")) return null;
+            if (!PlainFolderName(dir)) return null;
             return new SteamGame { Name = name, Library = library, Folder = Path.Combine(Path.Combine(Path.Combine(library, "steamapps"), "common"), dir), Bytes = size };
         }
 
@@ -544,6 +559,7 @@ namespace CDriveCleaner
                 {
                     foreach (var acf in Directory.GetFiles(Path.Combine(lib, "steamapps"), "appmanifest_*.acf"))
                     {
+                        if (new FileInfo(acf).Length > (1 << 20)) continue;
                         var g = ParseManifest(File.ReadAllText(acf), lib);
                         if (g != null) games.Add(g);
                     }

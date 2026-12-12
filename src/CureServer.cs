@@ -275,7 +275,7 @@ namespace CDriveCleaner
             Func<object, string> c = v =>
             {
                 string s = Convert.ToString(v, CultureInfo.InvariantCulture) ?? "";
-                if (s.Length > 0 && "=+-@\t\r".IndexOf(s[0]) >= 0 && !(s[0] == '-' && s.Skip(1).All(char.IsDigit))) s = "'" + s;   // no formulas in Excel
+                if (s.Length > 0 && "=+-@\t\r".IndexOf(s[0]) >= 0 && !(s[0] == '-' && s.Length > 1 && s.Skip(1).All(ch => ch >= '0' && ch <= '9'))) s = "'" + s;   // no formulas in Excel
                 return "\"" + s.Replace("\"", "\"\"") + "\"";
             };
             foreach (var p in Pcs()) sb.Append(string.Join(",", new[] { "pc", "state", "free", "total", "clean", "disk", "lastClean", "updates", "elixar", "seen" }.Select(k => c(p[k])))).Append("\r\n");
@@ -296,6 +296,17 @@ namespace CDriveCleaner
             if (UserOverride == null)
                 listener.AuthenticationSchemeSelectorDelegate = rq => IsAgentPath(rq.Url.AbsolutePath) ? AuthenticationSchemes.Anonymous : AuthenticationSchemes.IntegratedWindowsAuthentication;
             listener.Start();
+            // Anyone on the network can reach the PC endpoints before signing anything. Windows waits 2 minutes for a slow
+            // sender by default: many connections sending a byte now and then would hold the server's threads and stall
+            // every report and the console. So: short waits, and only so many bodies read at once (the rest: "busy").
+            bodies = new SemaphoreSlim(MaxBodiesAtOnce);
+            try
+            {
+                var tm = listener.TimeoutManager;
+                tm.EntityBody = TimeSpan.FromSeconds(20); tm.HeaderWait = TimeSpan.FromSeconds(20);
+                tm.DrainEntityBody = TimeSpan.FromSeconds(10); tm.IdleConnection = TimeSpan.FromSeconds(60);
+            }
+            catch { }   // not on Mono (Linux tests)
             loop = new Thread(() =>
             {
                 while (!stopping)
@@ -307,6 +318,10 @@ namespace CDriveCleaner
             }) { IsBackground = true, Name = "Cure Server" };
             loop.Start();
         }
+
+        public static int MaxBodiesAtOnce = 32;
+        SemaphoreSlim bodies = new SemaphoreSlim(32);
+        public TimeSpan BodyWait { get { try { return listener.TimeoutManager.EntityBody; } catch { return TimeSpan.Zero; } } }   // self-test
 
         public void Stop() { stopping = true; try { listener.Stop(); listener.Close(); } catch { } }
 
@@ -320,9 +335,11 @@ namespace CDriveCleaner
             if (IsAgentPath(path))
             {
                 if (rq.HttpMethod != "POST") a = Err(405, "POST only.");
+                else if (!bodies.Wait(0)) a = Err(503, "Busy. Try again later.");
                 else
                 {
-                    byte[] body = ReadBody(rq);
+                    byte[] body;
+                    try { body = ReadBody(rq); } finally { bodies.Release(); }
                     if (body == null) a = Err(413, "Too big.");
                     else if (path == "/api/v1/enroll") a = Enroll(body, ip);
                     else a = Report(body, rq.Headers["X-Cure-Device"], rq.Headers["X-Cure-Time"], rq.Headers["X-Cure-Nonce"], rq.Headers["X-Cure-Sign"], ip);

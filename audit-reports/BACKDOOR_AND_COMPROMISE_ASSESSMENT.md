@@ -294,3 +294,34 @@ Important unverified areas: GitHub account/environment settings; the GitHub-host
 | 1.2.61 | Growing fast / Keep in check security review: findings per-user, rules admin-only with their own elevated task, installed-apps-only ownership, path re-checks, link-safe deletes, root validation of the findings file |
 | 1.2.62 (audit fixes) | **B-19** release in five jobs, signing isolated and hash-checked, dry run; **B-21** token hidden in the MSI (checked on Windows); **B-22** wrong tokens limited per address; **B-23** "enrolled twice" in the console; **B-24** no paths in reports, contents documented; **B-25** `wipe` policy rule, off on company PCs; **B-26** shred renames by handle; **B-28** non-MSI uninstall removes Cure services; **B-29** no winget listing when updates are blocked |
 | 1.2.62 | **B-27** Check & fix obeys `apps.update` / `startup.change`; PC health read-only script, admin-only ignore list, Secure Boot not ignorable, Bitdefender/Defender name confusion fixed, winget listing at most 6-hourly from the Dashboard |
+
+---
+
+## Update 2026-12-12: versions 1.2.75 to 1.2.84
+
+| | |
+|---|---|
+| Version reviewed | **1.2.84** (`preview/1.2.84`, commit `07b8ff3`), compared with 1.2.62 above |
+| Scope | All 148 C# source files (~53,600 lines), the four workflows and `build.ps1` |
+| Method | Twelve check rounds, each reading a different part line by line; a search of the whole code for every kind of mistake fixed before; a fuzz test (new since 1.2.79) giving 39 readers (41 in Business) of outside text thousands of broken and crafted inputs on Linux and real Windows; security news of December 2026 checked against what Elixar uses |
+| Result | No backdoor indicators. The findings below were fixed, each with a self-test; rounds 10, 11 and 12 found nothing more |
+
+Fixed, most serious first:
+
+| Version | Finding | Fix |
+|---|---|---|
+| 1.2.84 | Folders made as administrator were checked for links and then made by name: another program could swap a folder for a link at that moment and have a folder with its chosen name made in Windows' own folders (a known way to gain administrator rights) | Each folder is made while every folder above it is held open; a self-test performs the swap on Windows and it fails |
+| 1.2.82 | Deleting a read-only file cleared its attributes first; on a hard link that change also reached the other name's file | Deleted with `FileDispositionInfoEx` and "ignore read-only": no attribute is changed |
+| 1.2.82 | Undo trusted the stored names in its own (administrators-only) list | Only plain names inside the batch's own folder are put back |
+| 1.2.82 | Uninstall removed Elixar's folder by name | Only when it is still administrators-only, with no link in its path |
+| 1.2.83 | An error in a helper thread of the parallel size count would close Elixar | Falls back to the plain count; helpers sleep instead of spinning |
+| 1.2.83 | Policy times with other scripts' digits threw; the Cure Agent's loop could stop on one failed round | Refused cleanly; the loop survives |
+| 1.2.83 | Text patterns without a time limit | A 5-second default for every pattern in Elixar, the Cure Agent and the Cure Server |
+| 1.2.81 | An unreadable GitHub update answer (a Windows-only error type) | One clear "can't be read" error |
+| 1.2.79 | Number readers threw on non-ASCII digits and overflow; a Steam folder name with illegal characters, an overlong search link | Safe readers (`Num`), checked names |
+| 1.2.79 | SQLite WAL and page-size headers, virtual tables in browser databases; Ollama path traversal (CVE-2026-103663) | Headers checked before a database is opened; digests checked; old Ollama versions warned about |
+
+Still not done, as before: a penetration test of a real Cure Server, packet capture on a production PC, and an
+independent outside review. **Owner actions still open:** protect the `main` branch (require pull requests and the
+four checks), turn on GitHub's workflow execution protections, and sign releases with a code-signing certificate.
+

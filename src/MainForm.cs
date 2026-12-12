@@ -57,7 +57,7 @@ namespace CDriveCleaner
         ListView list;
         Label lblTop, lblInfo;
         CheckBox chkRestore;
-        Button btnMeasure, btnSafe, btnNone, btnScan, btnClean, btnPlan;
+        Button btnMeasure, btnSafe, btnNone, btnScan, btnClean, btnPlan; LinkLabel btnFiles;
         ProgressBar progress;
         TextBox logBox;
 
@@ -171,6 +171,7 @@ namespace CDriveCleaner
 
             lblInfo = new Label { Dock = DockStyle.Fill, Text = "Click an item to see what it removes." };
 
+
             chkRestore = new CheckBox { AutoSize = true, Checked = !LinuxUi, Visible = !LinuxUi, Text = "Create a restore point first (recommended)", Margin = new Padding(S(2), S(2), 0, S(4)) };
 
             var btnRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1, Margin = new Padding(0) };
@@ -187,6 +188,14 @@ namespace CDriveCleaner
             btnPlan.Click += (o, e) => OnPlan();
             var btnKeep = MakeButton("Cookies to keep...");
             btnKeep.Click += (o, e) => ShowCookieKeep();
+            // a link beside the description, not another button: an extra button wrapped the row in a small window and pushed
+            // the description off the page
+            btnFiles = new LinkLabel { Text = "Show files...", AutoSize = true, Enabled = false, Anchor = AnchorStyles.Right | AnchorStyles.Top, Margin = new Padding(S(10), S(2), 0, 0) };
+            btnFiles.LinkClicked += (o, e) =>
+            {
+                if (list.SelectedItems.Count == 0) return;
+                using (var f = new FilesViewForm((CleanItem)list.SelectedItems[0].Tag, Font, Icon)) { f.Shown += (o2, e2) => { Theme.Apply(f); Lang.Apply(f); }; f.ShowDialog(this); }
+            };
             flow.Controls.AddRange(new Control[] { btnPlan, btnMeasure, btnSafe, btnNone, btnScan, btnCleanApps, btnKeep });
             if (LinuxUi) { btnPlan.Visible = false; btnCleanApps.Visible = false; btnKeep.Visible = false; }   // the Dashboard's "Free ... safely" does this on Linux; apps are removed with the App Center
             btnClean = MakeButton("Clean selected");
@@ -227,7 +236,10 @@ namespace CDriveCleaner
                 BackColor = SystemColors.Window
             };
 
-            bottom.Controls.Add(lblInfo, 0, 0);
+            var infoRow = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, Margin = new Padding(0) };
+            infoRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); infoRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            infoRow.Controls.Add(lblInfo, 0, 0); infoRow.Controls.Add(btnFiles, 1, 0);
+            bottom.Controls.Add(infoRow, 0, 0);
             bottom.Controls.Add(chkRestore, 0, 1);
             bottom.Controls.Add(btnRow, 0, 2);
             bottom.Controls.Add(progress, 0, 3);
@@ -366,6 +378,8 @@ namespace CDriveCleaner
                     var it = (CleanItem)list.SelectedItems[0].Tag;
                     lblInfo.Text = Lang.T(it.Name) + ": " + Lang.T(it.Info);
                 }
+                // only where there are files to show (not for settings-like items)
+                btnFiles.Enabled = list.SelectedItems.Count > 0 && (((CleanItem)list.SelectedItems[0].Tag).Paths != null || FilesView.PathsOf((CleanItem)list.SelectedItems[0].Tag).Count > 0);
             };
             btnMeasure.Click += (o, e) => StartMeasure(null);
             btnSafe.Click += (o, e) => { foreach (ListViewItem r in list.Items) { var it = (CleanItem)r.Tag; r.Checked = it.Tier == Tier.Safe && !it.SizeUnknown; } };
@@ -376,6 +390,7 @@ namespace CDriveCleaner
             Theme.Apply(this); Lang.Apply(this); Theme.Watch(this);
             Shown += (o, e) =>
             {
+                if (!testMode && Sounds.OnOpen) Sounds.Play(Snd.Open);
                 if (!testMode) { var pt = new System.Windows.Forms.Timer { Interval = 1500 }; pt.Tick += (o2, e2) => { pt.Stop(); pt.Dispose(); if (Form.ActiveForm == this) { PolicyPinCheck(); OfferPinOnce(); } }; pt.Start(); }
                 Log("Elixar " + (LinuxUi ? "(running as you; system items ask for your password when you clean them)" : Sys.IsAdmin() ? "(running as administrator)" : "(NOT running as administrator - some items will be skipped)"));
                 if (Win.IsWindows && Paths.Data != null && Paths.DataProblem != null) Log("Security: " + Paths.DataProblem);
@@ -428,7 +443,7 @@ namespace CDriveCleaner
                 string err = t.IsFaulted ? t.Exception.GetBaseException().Message : t.Result.Item2;
                 bool newer = r != null && r.Version != null && Updates.IsNewer(r.Version, Updates.Current);
                 lnkUpdate.Visible = newer;
-                if (newer) { lnkUpdate.Text = Lang.T("Update available") + ": " + r.Version.ToString(3); Log("Elixar " + r.Version.ToString(3) + " is available."); }
+                if (newer) { lnkUpdate.Text = Lang.T("Update available") + ": " + r.Version.ToString(3); Log("Elixar " + r.Version.ToString(3) + " is available."); if (interactive) { Sounds.Play(Snd.Update); NiceBox.NoSoundOnce = true; } }
                 if (!interactive) return;
                 if (r == null) { Lang.Box(this, err ?? "Could not check for updates.", "Elixar", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
                 if (!newer) { Lang.Box(this, "Elixar is up to date (" + Updates.Current.ToString(3) + ").", "Elixar", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
@@ -562,6 +577,8 @@ namespace CDriveCleaner
             return rows.Values.All(r => r.SubItems[3].Text.Length > 0);
         }
 
+        public static int MeasureThreads = Math.Max(2, Math.Min(4, Environment.ProcessorCount));
+
         void StartMeasure(Action after)
         {
             ready = false;
@@ -570,19 +587,26 @@ namespace CDriveCleaner
             var watch = Stopwatch.StartNew();
             foreach (var r in rows.Values) { r.SubItems[2].Text = "scanning..."; r.SubItems[3].Text = ""; }
             lblScan.Text = "Scanning...";
+            var rowsNow = new Dictionary<CleanItem, ListViewItem>(rows);   // read by several threads at once: a copy nothing changes
             Task.Factory.StartNew(() =>
             {
-                foreach (var it in items)
+                // several at once: most of the time goes to waiting for the disk, and a slow one (Windows.old, developer caches)
+                // no longer holds up the rest
+                var opts = new ParallelOptions { MaxDegreeOfParallelism = MeasureThreads };
+                Parallel.ForEach(items.ToList(), opts, it =>
                 {
                     long v = 0;
+                    var one = Stopwatch.StartNew();
                     try { v = it.Measure(); }
                     catch (Exception ex) { Log("Could not measure " + it.Name + ": " + ex.Message); }
+                    if (one.Elapsed.TotalSeconds >= 5) Log("Measuring " + it.Name + " took " + one.Elapsed.TotalSeconds.ToString("0") + " s");
                     it.SizeUnknown = v < 0;
                     it.Size = Math.Max(0, v);
-                    var row = rows[it];
+                    ListViewItem row;
+                    if (!rowsNow.TryGetValue(it, out row)) return;
                     string text = it.SizeUnknown ? "varies" : Fs.Fmt(it.Size);
                     UI(() => row.SubItems[2].Text = text);
-                }
+                });
             }, TaskCreationOptions.LongRunning).ContinueWith(t => UI(() =>
             {
                 ready = true;
@@ -844,6 +868,16 @@ namespace CDriveCleaner
             catch (Exception ex) { Log("Could not open the folder: " + ex.Message); }
         }
 
+        readonly List<string> dashSlow = new List<string>();
+        string dashNow; DateTime dashNowSince;
+        // what the dashboard is measuring now, and what took long (for the log and the self-test's timeout message)
+        public string DashboardProgress()
+        {
+            lock (dashSlow)
+                return (dashNow != null ? "measuring " + dashNow + " for " + (int)(DateTime.UtcNow - dashNowSince).TotalSeconds + " s" : "not measuring")
+                       + (dashSlow.Count > 0 ? "; slow: " + string.Join(", ", dashSlow) : "");
+        }
+
         public void RefreshDashboard()
         {
             if (dashBusy) return;
@@ -854,13 +888,12 @@ namespace CDriveCleaner
             dashStatus.Text = "Measuring...";
             Task.Factory.StartNew(() =>
             {
-                foreach (var d in dashLocs)
-                {
-                    var loc = d;
-                    UI(() => dashStatus.Text = "Measuring " + loc.Name + "...");
-                    try { DashData.Measure(loc); }
-                    catch (Exception ex) { loc.Bytes = null; Log("Could not measure " + loc.Name + ": " + ex.Message); }
-                }
+                lock (dashSlow) { dashSlow.Clear(); dashNow = null; }
+                DashData.MeasureAll(dashLocs,
+                    name => { bool changed; lock (dashSlow) { changed = dashNow != name; if (changed) { dashNow = name; dashNowSince = DateTime.UtcNow; } } if (changed) UI(() => dashStatus.Text = "Measuring " + name + "..."); },
+                    // a folder that takes long to measure is named in the log (on most PCs each takes a moment)
+                    what => { lock (dashSlow) dashSlow.Add(what); Log("Measuring " + what + "."); });
+                lock (dashSlow) dashNow = null;
                 DashData.ComputeOwn(dashLocs);
             }, TaskCreationOptions.LongRunning).ContinueWith(t => UI(() =>
             {
@@ -1157,6 +1190,7 @@ namespace CDriveCleaner
                 StartMeasure(() =>
                 {
                     RefreshDashboard();
+                    if (!t.IsFaulted) { Sounds.Play(Snd.Done); NiceBox.NoSoundOnce = true; }
                     Lang.Box(this, Results.AfterClean(total, Math.Max(0, freeAfter - total), freeAfter, Sys.Main), "Elixar", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 });
             }));

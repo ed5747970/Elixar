@@ -85,15 +85,25 @@ namespace CDriveCleaner
         // GitHub's "latest release" answer -> the files Elixar needs
         public static Release ParseRelease(string json)
         {
-            var o = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(json);
+            // .NET and Mono throw different errors for broken JSON (on Windows a bad \u escape is a FormatException): any of
+            // them means one thing here, an answer that can't be read
+            Dictionary<string, object> o;
+            try { o = new JavaScriptSerializer().DeserializeObject(json) as Dictionary<string, object>; }   // valid JSON that isn't an object: not a release
+            catch (Exception e) { throw new InvalidOperationException("GitHub's answer couldn't be read.", e); }
+            if (o == null) throw new InvalidOperationException("Not a release.");
             var r = new Release { Tag = (o.ContainsKey("tag_name") ? o["tag_name"] : "") as string ?? "", Page = (o.ContainsKey("html_url") ? o["html_url"] : "") as string ?? "",
                                   Notes = (o.ContainsKey("body") ? o["body"] : "") as string ?? "" };
             r.Version = ParseTag(r.Tag);
-            var assets = o.ContainsKey("assets") ? o["assets"] as System.Collections.ArrayList : null;
+            // a list (object[] from DeserializeObject, ArrayList from Deserialize<>): either
+            var assets = o.ContainsKey("assets") ? o["assets"] as System.Collections.IList : null;
             if (assets != null)
-                foreach (Dictionary<string, object> a in assets)
+                foreach (var item in assets)
                 {
-                    string name = a["name"] as string ?? "", url = a["browser_download_url"] as string ?? "";
+                    // an odd entry is skipped, never the whole check (found by fuzzing: one asset without a field stopped it)
+                    var a = item as Dictionary<string, object>;
+                    if (a == null) continue;
+                    object n, u; a.TryGetValue("name", out n); a.TryGetValue("browser_download_url", out u);
+                    string name = n as string ?? "", url = u as string ?? "";
                     // only this edition's files (Elixar for Private and Elixar for Business are published side by side)
                     if (name.Equals(Edition.ZipAsset, StringComparison.OrdinalIgnoreCase)) r.ZipUrl = url;
                     else if (name.Equals(Edition.ManifestAsset + ".txt", StringComparison.OrdinalIgnoreCase)) r.ManifestUrl = url;
@@ -201,6 +211,7 @@ namespace CDriveCleaner
             try
             {
                 if (!Locked.Lock(Path.Combine(Paths.Data, "update"))) { error = "Could not prepare a protected folder for the update."; return null; }
+                CleanOld(Path.Combine(Paths.Data, "update"));
                 Directory.CreateDirectory(dir);
                 byte[] manifest, sig;
                 manifest = Small(r.ManifestUrl); sig = Small(r.SigUrl);
@@ -222,6 +233,32 @@ namespace CDriveCleaner
                 return exe;
             }
             catch (Exception e) { error = "Update failed: " + e.Message; return null; }
+        }
+
+        // earlier updates' downloads (a zip and its files each) are no longer needed once installed: older than a day, and not
+        // the one Elixar is running from right now
+        public static int CleanOld(string updates)
+        {
+            int gone = 0;
+            try
+            {
+                string mine = Path.GetDirectoryName(Path.GetFullPath(Process.GetCurrentProcess().MainModule.FileName)) ?? "";
+                foreach (var d in Directory.GetDirectories(updates))
+                {
+                    try
+                    {
+                        if (!System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(d), "^[0-9a-f]{32}$")) continue;   // only folders Elixar made
+                        if ((mine + "\\").StartsWith(d + "\\", StringComparison.OrdinalIgnoreCase) || (mine + "/").StartsWith(d + "/", StringComparison.Ordinal)) continue;
+                        if ((File.GetAttributes(d) & FileAttributes.ReparsePoint) != 0) continue;
+                        if (Directory.GetLastWriteTimeUtc(d) > DateTime.UtcNow.AddDays(-1)) continue;
+                        if (Win.IsWindows) SafeDelete.Delete(d); else Directory.Delete(d, true);
+                        if (!Directory.Exists(d)) gone++;
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+            return gone;
         }
 
         // the new version waits for this one to close, puts itself in place and starts

@@ -154,6 +154,14 @@ namespace CDriveCleaner
             return t.Length > 40 ? t.Substring(0, 40) : t;
         }
 
+        // Tools > Undo > Find: what was removed (its name) or any file in it
+        public static bool Matches(UndoBatch b, string q)
+        {
+            if (string.IsNullOrEmpty(q)) return true;
+            if ((b.Label ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            return b.Items.Any(i => i.Length > 1 && (i[1] ?? "").IndexOf(q, StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+
         public static UndoBatch Begin(string label, string kind, long need) { return NewBatch(RootFor(need), label, kind); }
 
         static UndoBatch NewBatch(string root, string label, string kind)
@@ -251,7 +259,10 @@ namespace CDriveCleaner
             long total = 0;
             if (File.Exists(src))
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(dst));
+                // the folders on the way back are made only where no link is in the way (nothing made through a link, not even
+                // an empty folder in Windows' own folders)
+                try { SafeFile.MakeDir(Path.GetDirectoryName(dst)); }
+                catch (Exception ex) { if (log != null) log("  Skipped " + src + ": " + ex.Message); return 0; }
                 long len = 0;
                 try { len = new FileInfo(src).Length; } catch { }
                 if (!SafeDelete.RealPathMatches(src)) { if (log != null) log("  Skipped " + src + ": a link was in the way"); return 0; }
@@ -273,7 +284,8 @@ namespace CDriveCleaner
             if (!Directory.Exists(src)) return 0;
             var di = new DirectoryInfo(src);
             if ((di.Attributes & FileAttributes.ReparsePoint) != 0) return 0;   // never follow links
-            Directory.CreateDirectory(dst);
+            try { SafeFile.MakeDir(dst); }
+            catch (Exception ex) { if (log != null) log("  Skipped " + src + ": " + ex.Message); return 0; }
             try { foreach (var f in di.GetFiles()) total += MoveTree(f.FullName, Path.Combine(dst, f.Name), log); }
             catch (Exception ex) { if (log != null) log("  Skipped the files in " + src + ": " + ex.Message); }
             try { foreach (var d in di.GetDirectories()) total += MoveTree(d.FullName, Path.Combine(dst, d.Name), log); }
@@ -286,6 +298,10 @@ namespace CDriveCleaner
         public static int Restore(UndoBatch b, Action<string> log)
         {
             int ok = 0;
+            // what's put back comes only from inside this batch's own folder: a stored name is a plain name (it's made by MoveIn as
+            // "<n>-<name>"), never a path or ".."
+            int odd = b.Items.RemoveAll(it => !it[0].StartsWith("reg:") && !PlainStored(it[0]));
+            if (odd > 0 && log != null) log("  " + odd + " entries in this Undo's list aren't plain names and were left out.");
             if (b.Kind == "startup")
             {
                 foreach (var it in b.Items)
@@ -295,9 +311,9 @@ namespace CDriveCleaner
                     if ((File.Exists(from) || Directory.Exists(from)) && SafeTarget(it[1])) { MoveTree(from, it[1], log); ok++; }
                 }
             }
-            else if (b.Kind == "cookies")
+            else if (b.Kind == "cookies" || b.Kind == "browser-db")
             {
-                // the cookie file was edited in place of the original: the edited one goes, the original comes back
+                // the cookie file (or packed browser database) was edited in place of the original: the edited one goes, the original comes back
                 foreach (var it in b.Items)
                 {
                     string from = Path.Combine(b.Dir, it[0]);
@@ -305,8 +321,34 @@ namespace CDriveCleaner
                     if (!SafeTarget(it[1])) { if (log != null) log("  Not restored (unsafe place): " + it[1]); continue; }
                     try { if (File.Exists(it[1])) { if (Win.IsWindows) SafeDelete.Delete(it[1]); else File.Delete(it[1]); } } catch { }
                     if (File.Exists(it[1])) { if (log != null) log("  Not restored (the browser has it open?): " + it[1]); continue; }
+                    // the journal or write-ahead log of the file being replaced (not one of this batch's) would be replayed into the
+                    // original and break it: it goes too
+                    if (!new[] { "-journal", "-wal", "-shm" }.Any(x => it[1].EndsWith(x, StringComparison.OrdinalIgnoreCase)))
+                        foreach (var x in new[] { "-journal", "-wal", "-shm" })
+                        {
+                            string side = it[1] + x;
+                            if (!File.Exists(side) || b.Items.Any(o => string.Equals(o[1], side, StringComparison.OrdinalIgnoreCase))) continue;
+                            try { if (Win.IsWindows) SafeDelete.Delete(side); else File.Delete(side); } catch { }
+                        }
                     MoveTree(from, it[1], log); ok++;
                     if (log != null) log("  Restored " + it[1]);
+                }
+            }
+            else if (b.Kind == "hosts")
+            {
+                // the hosts file's old content goes back into Windows' own hosts file (and nowhere else)
+                foreach (var it in b.Items)
+                {
+                    string from = Path.Combine(b.Dir, it[0]);
+                    if (!File.Exists(from) || !string.Equals(it[1], NetCheck.HostsPath, StringComparison.OrdinalIgnoreCase)) { if (log != null) log("  Not restored: " + it[1]); continue; }
+                    try
+                    {
+                        if (NetCheck.HostsOverride == null && !SafeDelete.RealPathMatches(it[1])) { if (log != null) log("  Not restored (a link was in the way): " + it[1]); continue; }
+                        var fi = new FileInfo(from); if (fi.Length > (32L << 20)) continue;
+                        NetCheck.WriteInPlace(it[1], File.ReadAllBytes(from));
+                        ok++; if (log != null) log("  Restored " + it[1]);
+                    }
+                    catch (Exception e) { if (log != null) log("  Not restored: " + it[1] + ": " + e.Message); }
                 }
             }
             else if (b.Kind == "drivers")
@@ -336,6 +378,12 @@ namespace CDriveCleaner
                                 "", ok + " of " + b.Items.Count + " put back", "", ok < b.Items.Count); } catch { }
             if (ok == b.Items.Count) Delete(b, false);
             return ok;
+        }
+
+        public static bool PlainStored(string name)
+        {
+            return !string.IsNullOrEmpty(name) && name.Length <= 255 && name != "." && name != ".." && name.IndexOfAny(new[] { '\\', '/', ':' }) < 0
+                   && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0 && name.Trim() == name;
         }
 
         // somewhere Elixar is allowed to put things back: a plain local path, not a Windows folder, no links on the way

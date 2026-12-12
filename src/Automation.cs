@@ -40,7 +40,9 @@ namespace CDriveCleaner
         public static readonly string[] Days = { "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday" };
 
         static string BaseDir { get { return Paths.Data; } }
-        static string LogFile { get { return Path.Combine(BaseDir, "cleaner-log.txt"); } }
+        // the same log as the window's (Logs shows both), in the folder only administrators can read: it names your files and
+        // apps. Before 1.2.73 the scheduled parts kept writing next to the settings, which every account can read.
+        static string LogFile { get { return Paths.LogIn("cleaner-log.txt"); } }
         public static string HistoryFile { get { return Path.Combine(BaseDir, "auto-clean-history.txt"); } }
 
         public static void Log(string m)
@@ -206,10 +208,23 @@ namespace CDriveCleaner
         }
 
         // ---------- Task Scheduler ----------
+        // the last check before Task Scheduler gets a task with administrator rights: it may only start Elixar's launcher in
+        // Program Files (which starts the protected copy). Every schedule already does; this keeps a future mistake from
+        // making a task that runs, as administrator, a copy any program can replace.
+        public static bool ElevatedTaskOk(string args)
+        {
+            if (args == null || !Win.IsWindows || args.IndexOf("/Create", StringComparison.OrdinalIgnoreCase) < 0 ||
+                args.IndexOf("/RL HIGHEST", StringComparison.OrdinalIgnoreCase) < 0) return true;
+            string tr = "/TR " + Quote("\"" + Install.CmdExe + "\" /d /c \"\"" + Install.Launcher + "\" ");
+            tr = tr.Substring(0, tr.Length - 1);   // the value goes on with the argument
+            return args.IndexOf(tr, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
         public static int RunSchtasks(string args, out string output)
         {
             output = "";
             if (Lx.On) { int lc = LxTimers.Apply(args, out output); ChangeLog.Command("schtasks", args, output, lc); return lc; }
+            if (!ElevatedTaskOk(args)) { output = "refused: a task with administrator rights may only start Elixar's protected copy"; ChangeLog.Command("schtasks.exe", args, output, -1); return -1; }
             try
             {
                 var psi = new ProcessStartInfo(Win.SystemExe("schtasks.exe"), args)
@@ -258,8 +273,10 @@ namespace CDriveCleaner
         }
 
         // ---------- what the scheduled runs do ----------
+        public static Action<string, string> NotifyOverride;   // self-test: what would be shown
         public static void Notify(string title, string text, ToolTipIcon kind, bool openOnClick)
         {
+            if (NotifyOverride != null) { NotifyOverride(title, text); return; }
             if (Lx.On) { Lx.Notify(Lang.T(title), Lang.T(text.Replace(" Click to open Elixar.", "")), kind != ToolTipIcon.Info); return; }
             using (var icon = new NotifyIcon())
             {
@@ -287,9 +304,19 @@ namespace CDriveCleaner
             long total = Sys.Total(), free = Sys.Free();
             SpaceHistory.Record(free, total);   // one reading a day for the space trend
             if (Win.IsWindows) { CheckDisks(); CheckOtherDrives(percent); SmartReminder(DateTime.Today); } else CheckSnaps(total);
+            FolderGrowth.DayResult g = null;
             if (Win.IsWindows)
-                try { var g = FolderGrowth.DailyRun(DateTime.Now, Log, null); FolderGrowth.Notify(g); if (g.Fast.Count > 0) Log("Growing fast: " + g.Fast.Count + " folder(s)."); }
+                try { g = FolderGrowth.DailyRun(DateTime.Now, Log, null); FolderGrowth.Notify(g); if (g.Fast.Count > 0) Log("Growing fast: " + g.Fast.Count + " folder(s)."); }
                 catch (Exception e) { Log("Growing folders: " + e.Message); }
+            // C: lost 10 GB or more in a week: said at once, with the folder that took it when the check found one
+            if (Win.IsWindows)
+            try
+            {
+                var top = g == null ? null : g.Fast.OrderByDescending(x => x.Grew).FirstOrDefault();
+                string drop = SpaceHistory.DropNotice(DateTime.Today, top == null ? null : FolderGrowth.ShortPath(top.Path), top == null ? 0 : top.Grew);
+                if (drop != null) { Log("Space dropped fast: " + drop); Notify("C: is filling up fast", drop, ToolTipIcon.Warning, true); }
+            }
+            catch (Exception e) { Log("Space drop: " + e.Message); }
             if (Win.IsWindows) SecurityAlerts.Run(Log);   // antivirus or firewall off, a blue screen, PC health down 10+
             if (!ShouldWarn(free, total, percent))
             {

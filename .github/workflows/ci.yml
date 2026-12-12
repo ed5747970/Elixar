@@ -5,6 +5,12 @@ on:
     branches: [ main, 'preview/**' ]
   pull_request:
   workflow_dispatch:
+    inputs:
+      fuzz_rounds:
+        description: "Broken inputs per parser in the fuzz check (3000 is the deep check, about 20 minutes longer)"
+        type: choice
+        options: [ '400', '3000' ]
+        default: '400'
 # this build only reads the code: it can't change the repository or publish anything
 permissions:
   contents: read
@@ -57,6 +63,7 @@ jobs:
           ELIXAR_GOOGLE_SECRET: ${{ secrets.ELIXAR_GOOGLE_SECRET }}
           ELIXAR_MS_ID: ${{ secrets.ELIXAR_MS_ID }}
           ELIXAR_SPONSOR: ${{ vars.ELIXAR_SPONSOR }}
+          ELIXAR_FUZZ_ROUNDS: ${{ github.event.inputs.fuzz_rounds || '400' }}   # one of the choices above, never free text
       - name: Keep the report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2, pinned to its commit

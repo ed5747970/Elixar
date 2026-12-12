@@ -52,6 +52,37 @@ namespace CDriveCleaner
 
         static void Cure(string R, Action<bool, string> check)
         {
+            Run(check, "Cure Server: senders that send a request body a byte at a time (from anywhere on the network, before any sign-in) can't stall it: past the limit the answer is \"busy\" at once, it works again when they're gone, and Windows' waits are short", () =>
+            {
+                string dir = Path.Combine(R, "cure-slow"); if (Directory.Exists(dir)) Directory.Delete(dir, true); Directory.CreateDirectory(dir);
+                int port = FreePort(); string url = "http://127.0.0.1:" + port + "/";
+                int was = CureServer.MaxBodiesAtOnce; CureServer.MaxBodiesAtOnce = 2;
+                var srv = new CureServer { Https = false, Port = port, DataDir = dir, TokenHash = CureServer.HashToken("t") };
+                var slow = new List<System.Net.Sockets.TcpClient>();
+                try
+                {
+                    srv.Start();
+                    if (Win.IsWindows && srv.BodyWait != TimeSpan.FromSeconds(20)) return "Windows' wait for a body is " + srv.BodyWait;
+                    for (int i = 0; i < 2; i++)
+                    {
+                        var c = new System.Net.Sockets.TcpClient("127.0.0.1", port); slow.Add(c);
+                        var b = Encoding.ASCII.GetBytes("POST /api/v1/enroll HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 5000\r\n\r\n{\"to");
+                        c.GetStream().Write(b, 0, b.Length); c.GetStream().Flush();
+                    }
+                    System.Threading.Thread.Sleep(2500);
+                    string a; var w = System.Diagnostics.Stopwatch.StartNew();
+                    int code = Http("POST", url + "api/v1/enroll", Encoding.UTF8.GetBytes("{\"token\":\"wrong\",\"computer\":\"PC1\"}"), null, out a);
+                    if (code != 503) return "with the slow senders holding every place: " + code + " (expected busy)";
+                    if (w.ElapsedMilliseconds > 5000) return "the busy answer took " + w.ElapsedMilliseconds + " ms";
+                    foreach (var c in slow) c.Close();
+                    slow.Clear();
+                    for (int i = 0; i < 40 && code == 503; i++) { System.Threading.Thread.Sleep(250); code = Http("POST", url + "api/v1/enroll", Encoding.UTF8.GetBytes("{\"token\":\"wrong\",\"computer\":\"PC1\"}"), null, out a); }
+                    if (code != 403) return "after the slow senders left: " + code + " (expected the normal answer to a wrong token)";
+                    return null;
+                }
+                finally { foreach (var c in slow) try { c.Close(); } catch { } srv.Stop(); CureServer.MaxBodiesAtOnce = was; }
+            });
+
             Run(check, "Cure Agent and Cure Server: a PC enrolls with the token and sends signed reports; a wrong token, a wrong or old signature, a repeated report, too many reports and a too-big report are refused; a removed PC is refused and enrolls again", () =>
             {
                 string dir = Path.Combine(R, "cure"); if (Directory.Exists(dir)) Directory.Delete(dir, true); Directory.CreateDirectory(dir);
@@ -202,10 +233,16 @@ namespace CDriveCleaner
             });
 
             if (Win.IsWindows)
-                Run(check, "Cure Agent counts every account: each person's own items (temp files) are measured in their profile and added up, the PC's items once", () =>
+                Run(check, "Cure Agent counts every account: each person's own items (temp files, other apps' caches) are measured in their profile and added up, the PC's items once", () =>
                 {
                     string a = Path.Combine(R, "profA"), b = Path.Combine(R, "profB");
                     foreach (var p in new[] { a, b }) { Directory.CreateDirectory(Path.Combine(p, "AppData", "Local", "Temp")); File.WriteAllBytes(Path.Combine(p, "AppData", "Local", "Temp", "x.tmp"), new byte[300000]); }
+                    // items whose "Where" shows no path (other apps' caches, 1.2.72) are counted in every account too
+                    foreach (var p in new[] { a, b })
+                    {
+                        string app = Path.Combine(p, "AppData", "Roaming", "SomeChatApp"); Directory.CreateDirectory(Path.Combine(app, "GPUCache"));
+                        File.WriteAllText(Path.Combine(app, "Preferences"), "{}"); File.WriteAllBytes(Path.Combine(app, "GPUCache", "data_1"), new byte[5000]);
+                    }
                     var keep = CureAgent.ProfilesOverride; CureAgent.ProfilesOverride = () => new List<string> { a, b };
                     try
                     {
@@ -213,6 +250,8 @@ namespace CDriveCleaner
                         var temp = items.FirstOrDefault(i => i.Name == "Your temp files");
                         if (temp == null || temp.Bytes < 600000 || temp.Bytes > 700000) return "temp files: " + (temp == null ? "missing" : temp.Bytes.ToString());
                         if (items.Count(i => i.Name == "Windows temp files") != 1) return "the PC's items twice";
+                        var other = items.FirstOrDefault(i => i.Name == "Other apps' web caches (Slack, Notion, Signal...)");
+                        if (other == null || other.Bytes < 10000) return "other apps' caches counted in one account only: " + (other == null ? "missing" : other.Bytes.ToString());
                         return null;
                     }
                     finally { CureAgent.ProfilesOverride = keep; }
@@ -500,23 +539,20 @@ namespace CDriveCleaner
             });
 
             // ---------- languages ----------
-            Run(check, "Languages: Arabic (right to left), Russian and Spanish translate the main screens, keep numbers in their texts, and leave the rest in English; Hebrew is unchanged", () =>
+            Run(check, "Languages: English and Hebrew (right to left) only; a PC set to Arabic, Russian or Spanish before 1.2.73 shows English", () =>
             {
                 string keep = Lang.Code;
                 try
                 {
-                    if (!Lang.MoreTableOk || Lang.MoreCount < 150) return "table";
-                    Lang.Init("ru");
-                    if (Lang.T("Cleaner") != "Очистка" || !Lang.T("Free 1.2 GB safely").StartsWith("Освободить 1.2 GB") || Lang.Rtl || Lang.Hebrew || Lang.T("Some text nobody translated") != "Some text nobody translated") return "ru";
-                    if (Lang.MailT("Cleaner") != "Cleaner") return "emails stay English";
-                    Lang.Init("ar");
-                    if (!Lang.Rtl || Lang.T("Dashboard") != "لوحة التحكم" || Lang.T("Clean 3 (1.2 GB)") != "تنظيف 3 (1.2 GB)") return "ar";
-                    Lang.Init("es");
-                    if (Lang.T("Settings") != "Configuración" || Lang.T("Freed 2 GB · 40 GB in all") != "Liberado 2 GB · 40 GB en total") return "es: " + Lang.T("Freed 2 GB · 40 GB in all");
+                    if (string.Join(",", Lang.Codes) != "en,he") return "codes: " + string.Join(",", Lang.Codes);
+                    foreach (var old in new[] { "ar", "ru", "es", "xx" })
+                    {
+                        Lang.Init(old);
+                        if (Lang.Code != "en" || Lang.On || Lang.Rtl || Lang.T("Cleaner") != "Cleaner") return old + " isn't English";
+                    }
                     Lang.Init("he");
-                    if (Lang.T("Cleaner") != "ניקוי" || !Lang.Rtl) return "he";
-                    Lang.Init("xx");
-                    if (Lang.Code != "en" || Lang.T("Cleaner") != "Cleaner") return "unknown language";
+                    if (Lang.T("Cleaner") != "ניקוי" || !Lang.Rtl || !Lang.Hebrew || Lang.MailT("Cleaner") != "ניקוי") return "he";
+                    if (Lang.T("Some text nobody translated") != "Some text nobody translated") return "untranslated text";
                     return null;
                 }
                 finally { Lang.Code = keep; }

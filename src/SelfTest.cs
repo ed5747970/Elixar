@@ -34,8 +34,23 @@ namespace CDriveCleaner
             }
         }
 
+        // where another thread is right now (the self-test's watchdog only)
+#pragma warning disable 618
+        static string StackOf(System.Threading.Thread t)
+        {
+            try
+            {
+                t.Suspend();
+                try { return string.Join("\r\n", new System.Diagnostics.StackTrace(t, false).GetFrames().Take(40).Select(f => "  at " + (f.GetMethod() == null ? "?" : f.GetMethod().DeclaringType + "." + f.GetMethod().Name))); }
+                finally { t.Resume(); }
+            }
+            catch (Exception e) { return "  (couldn't read it: " + e.Message + ")"; }
+        }
+#pragma warning restore 618
+
         public static int Run(bool showResult)
         {
+            Sounds.Quiet = true;   // the self-test records which sound would play; it never plays one
             var rep = new StringBuilder();
             int fails = 0;
             if (Lx.On) Catalog.WindowsOnLinux = true;   // sections 1-4 check Windows' lists and logic; 4L checks Linux
@@ -43,11 +58,32 @@ namespace CDriveCleaner
             // each finished check is also written at once (a test PC's run that gets stuck still shows how far it got)
             string progress = null;
             try { progress = Win.IsWindows ? Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "selftest-progress.txt") : null; if (progress != null) File.WriteAllText(progress, ""); } catch { progress = null; }
+            var lastCheck = DateTime.Now;
             Action<bool, string> check = (ok, what) =>
             {
+                int secs = (int)(DateTime.Now - lastCheck).TotalSeconds; lastCheck = DateTime.Now;
                 rep.AppendLine((ok ? "PASS  " : "FAIL  ") + what); if (!ok) { fails++; failed.Add(what); }
-                if (progress != null) try { File.AppendAllText(progress, (ok ? "PASS  " : "FAIL  ") + what + "\r\n"); } catch { }
+                // with the seconds it took, so a slow check on a test PC can be found
+                if (progress != null) try { File.AppendAllText(progress, (ok ? "PASS  " : "FAIL  ") + what + "  [" + secs + " s]\r\n"); } catch { }
             };
+            // a check stuck for 4 minutes (a window waiting for a click, a wait that never ends): where the test thread is,
+            // written to the progress file, so a test PC's report says which check and which line
+            if (progress != null)
+            {
+                var testThread = System.Threading.Thread.CurrentThread; string prog = progress;
+                new System.Threading.Thread(() =>
+                {
+                    bool told = false;
+                    while (true)
+                    {
+                        System.Threading.Thread.Sleep(15000);
+                        if ((DateTime.Now - lastCheck).TotalMinutes < 4) { told = false; continue; }
+                        if (told) continue;
+                        told = true;
+                        try { File.AppendAllText(prog, "STUCK  for 4 minutes after the check above; the test is at:\r\n" + StackOf(testThread) + "\r\n"); } catch { }
+                    }
+                }) { IsBackground = true, Name = "self-test watchdog" }.Start();
+            }
             rep.AppendLine("Elixar self-test  " + DateTime.Now.ToString("s") + "   (Elixar " + typeof(SelfTest).Assembly.GetName().Version + ", made by Elisar)");
             rep.AppendLine("System: " + OsInfo.Current.Name + "   (" + Environment.OSVersion + ")   .NET: " + Environment.Version + "   64-bit process: " + Environment.Is64BitProcess + "   admin: " + Sys.IsAdmin());
             rep.AppendLine();
@@ -113,7 +149,7 @@ namespace CDriveCleaner
                 try { items = Catalog.Build(); } catch (Exception ex) { check(false, "Building the list of items: " + ex.Message); }
                 if (items != null)
                 {
-                    check(items.Count(i => i.Drive == null) == 45 && items.Where(i => i.Privacy).All(i => !i.DefaultOn && i.Tier == Tier.Review), "List has 45 items (plus any for other drives); privacy items are never ticked for you" + (items.Count(i => i.Drive == null) == 45 ? "" : "  (" + items.Count(i => i.Drive == null) + ")"));
+                    check(items.Count(i => i.Drive == null) == 58 && items.Where(i => i.Privacy).All(i => !i.DefaultOn && i.Tier == Tier.Review), "List has 58 items (plus any for other drives); privacy items are never ticked for you" + (items.Count(i => i.Drive == null) == 58 ? "" : "  (" + items.Count(i => i.Drive == null) + ")"));
                     bool allOk = true;
                     foreach (var it in items)
                     {
@@ -462,8 +498,8 @@ namespace CDriveCleaner
                     var oldV = Caches.OldVersionFolders(vers).Select(Path.GetFileName).OrderBy(x => x).ToList();
                     check(oldV.Count == 2 && oldV.Contains("2.0.9") && oldV.Contains("2.1.287"), "Caches: keeps the newest app version, ignores other folders");
                     var cat = Catalog.Build();
-                    check(cat.Where(i => Caches.Items().Any(c => c.Name == i.Name)).All(i => !i.DefaultOn) && Automation.AutoItems().Count(i => !Automation.AutoLeftovers.Contains(i.Name)) == 11,
-                          "Caches: none are ticked by default and the weekly clean is unchanged");
+                    check(cat.Where(i => Caches.Items().Any(c => c.Name == i.Name)).All(i => !i.DefaultOn) && Automation.AutoItems().Count(i => !Automation.AutoLeftovers.Contains(i.Name)) == 12,
+                          "Caches: none are ticked by default and the weekly clean is the Safe ticked set (12, with AMD and Intel shaders since 1.2.72)");
                 } catch (Exception ex) { check(false, "Cache tests stopped: " + ex.GetType().Name + ": " + ex.Message); }
 
                 // 3j. system space helpers and duplicates
@@ -912,21 +948,21 @@ namespace CDriveCleaner
                     var q = GoogleAuth.ParseQuery("GET /?state=st8&code=4%2F0Ab-x&scope=email HTTP/1.1");
                     Func<string, string> jwt = body => "eyJhbGciOiJSUzI1NiJ9." + GoogleAuth.B64Url(Encoding.UTF8.GetBytes(body)) + ".sig";
                     bool v1, v2, v3;
-                    string em = GoogleAuth.EmailFromIdToken(jwt("{\"iss\":\"https://accounts.google.com\",\"aud\":\"123-abc.apps.googleusercontent.com\",\"email\":\"elisar@gmail.com\",\"email_verified\":true}"), "123-abc.apps.googleusercontent.com", out v1);
+                    string em = GoogleAuth.EmailFromIdToken(jwt("{\"iss\":\"https://accounts.google.com\",\"aud\":\"123-abc.apps.googleusercontent.com\",\"email\":\"someone@example.com\",\"email_verified\":true}"), "123-abc.apps.googleusercontent.com", out v1);
                     string other = GoogleAuth.EmailFromIdToken(jwt("{\"iss\":\"https://accounts.google.com\",\"aud\":\"someone-else.apps.googleusercontent.com\",\"email\":\"x@gmail.com\",\"email_verified\":true}"), "123-abc.apps.googleusercontent.com", out v2);
                     string inj = GoogleAuth.EmailFromIdToken(jwt("{\"iss\":\"https://accounts.google.com\",\"aud\":\"123-abc.apps.googleusercontent.com\",\"email\":\"a@b.com\\r\\nBcc: c@d.com\",\"email_verified\":true}"), "123-abc.apps.googleusercontent.com", out v3);
-                    check(q["code"] == "4/0Ab-x" && q["state"] == "st8" && GoogleAuth.ParseQuery("POST /?code=1 HTTP/1.1").Count == 0 && em == "elisar@gmail.com" && v1 && other == null && inj == null,
+                    check(q["code"] == "4/0Ab-x" && q["state"] == "st8" && GoogleAuth.ParseQuery("POST /?code=1 HTTP/1.1").Count == 0 && em == "someone@example.com" && v1 && other == null && inj == null,
                           "Email: the sign-in answer is checked (right app, verified address, nothing extra slipped into it)");
                     string mdir = Path.Combine(root, "mail"); Directory.CreateDirectory(mdir);
                     GoogleAuth.OverrideDir = mdir;
-                    GoogleAuth.Save(new GoogleAuth.Account { Email = "elisar@gmail.com", Refresh = "1//refresh-secret", ClientId = "c", ClientSecret = "s", Since = DateTime.Now });
+                    GoogleAuth.Save(new GoogleAuth.Account { Email = "someone@example.com", Refresh = "1//refresh-secret", ClientId = "c", ClientSecret = "s", Since = DateTime.Now });
                     var back = GoogleAuth.Load();
                     byte[] raw = File.ReadAllBytes(Path.Combine(mdir, "account.dat"));
-                    check(back != null && back.Email == "elisar@gmail.com" && back.Refresh == "1//refresh-secret" && (!win || Encoding.UTF8.GetString(raw).IndexOf("refresh-secret", StringComparison.Ordinal) < 0),
+                    check(back != null && back.Email == "someone@example.com" && back.Refresh == "1//refresh-secret" && (!win || Encoding.UTF8.GetString(raw).IndexOf("refresh-secret", StringComparison.Ordinal) < 0),
                           "Email: the Google sign-in is stored encrypted for your Windows account" + (win ? "" : " (not on Windows: stored plain in the test)"));
                     GoogleAuth.OverrideDir = null;
-                    string mime = Mailer.Mime("elisar@gmail.com", "Weekly clean: freed 3.2 GB", "plain text", "<b>html</b>");
-                    check(mime.Contains("To: <elisar@gmail.com>") && mime.Contains("multipart/alternative") && mime.Contains("=?UTF-8?B?") && mime.Contains(Convert.ToBase64String(Encoding.UTF8.GetBytes("plain text"))) &&
+                    string mime = Mailer.Mime("someone@example.com", "Weekly clean: freed 3.2 GB", "plain text", "<b>html</b>");
+                    check(mime.Contains("To: <someone@example.com>") && mime.Contains("multipart/alternative") && mime.Contains("=?UTF-8?B?") && mime.Contains(Convert.ToBase64String(Encoding.UTF8.GetBytes("plain text"))) &&
                           !Mailer.Mime("a@b.com", "x\r\nBcc: evil@x.com", "t", "h").Contains("\r\nBcc:"), "Email: messages are built correctly and a subject can't add other recipients");
                     var items = Catalog.Build().Where(i => !i.Privacy).ToList();
                     foreach (var it in items) it.Size = it.Tier == Tier.Safe ? 700L << 20 : it.Tier == Tier.Review ? 2L << 30 : 0;
@@ -962,7 +998,7 @@ namespace CDriveCleaner
                     SpaceHistory.OverrideFile = hf2;
                     var sm2 = MailReports.Summary(40L << 30, 500L << 30, items, null, null);
                     SpaceHistory.OverrideFile = null;
-                    string mime2 = Mailer.Mime("elisar@gmail.com", sm2.Subject, sm2.Text(), sm2.Html(), sm2.Images);
+                    string mime2 = Mailer.Mime("someone@example.com", sm2.Subject, sm2.Text(), sm2.Html(), sm2.Images);
                     check(TrendChart.IsPng(png) && png.Length < 120000 && TrendChart.Png(tpts.Take(1).ToList(), DateTime.Today, 56) == null && sm2.Images.Count == 1 &&
                           sm2.Html().Contains("src=\"cid:chart0@elixar\"") && mime2.Contains("multipart/related") && mime2.Contains("Content-ID: <chart0@elixar>") && mime2.Contains("Content-Type: image/png"),
                           "Email: the weekly summary carries a space-trend chart made on this PC (" + (png == null ? 0 : png.Length / 1024) + " KB, inside the email, no web link)");
@@ -977,7 +1013,7 @@ namespace CDriveCleaner
                     check(Gmail.SenderName("\"Amazon.com\" <store-news@amazon.com>") == "Amazon.com" && Gmail.SenderName("noreply@linkedin.com") == "linkedin.com" &&
                           Gmail.SenderName("<x@y.org>") == "y.org" && Gmail.SenderName("") == "(unknown)", "Email cleaning: shows who sends the most, by name");
                     GoogleAuth.OverrideDir = mdir;
-                    GoogleAuth.Save(new GoogleAuth.Account { Email = "elisar@gmail.com", Refresh = "1//x", ClientId = "c.apps.googleusercontent.com", ClientSecret = "s", Since = DateTime.Now, Scopes = acc2.Scopes });
+                    GoogleAuth.Save(new GoogleAuth.Account { Email = "someone@example.com", Refresh = "1//x", ClientId = "c.apps.googleusercontent.com", ClientSecret = "s", Since = DateTime.Now, Scopes = acc2.Scopes });
                     GoogleAuth.Forget();
                     var probe = Gmail.Categories()[0];
                     if (!win) Gmail.Scan(probe, System.Threading.CancellationToken.None);   // no internet in the test machine: must fail politely
@@ -1335,12 +1371,12 @@ namespace CDriveCleaner
                         form.DiskHealthDone += () => { diskDone = true; maybeClose(); };
                         form.StoreDone += () => form.ShowUndo();
                         form.Shown += (o, e) => { form.RefreshApps(); form.ShowStoreTab(); };
-                        var timeout = new System.Windows.Forms.Timer { Interval = 12 * 60 * 1000 };   // a PC with many apps and a full C: takes a while
+                        var timeout = new System.Windows.Forms.Timer { Interval = 25 * 60 * 1000 };   // a PC with many apps and a full C: takes a while; a brand-new cloud PC reads its disk for the first time very slowly (GitHub's December 2026 image: 10+ minutes for Program Files)
                         timeout.Tick += (o, e) =>
                         {
                             timeout.Stop();
                             var waiting = new List<string>();
-                            if (scans < 2) waiting.Add("scans " + scans); if (!dashDone) waiting.Add("dashboard"); if (!appsDone) waiting.Add("apps"); if (!storeDone) waiting.Add("store apps");
+                            if (scans < 2) waiting.Add("scans " + scans); if (!dashDone) waiting.Add("dashboard (" + form.DashboardProgress() + ")"); if (!appsDone) waiting.Add("apps"); if (!storeDone) waiting.Add("store apps");
                             if (!undoDone) waiting.Add("undo"); if (!phoneDone) waiting.Add("phone"); if (!startDone) waiting.Add("startup"); if (!moveDone) waiting.Add("move");
                             if (!diskDone) waiting.Add("disk health"); if (!overDone) waiting.Add("overview"); if (!driveDone) waiting.Add("drives");
                             uiErr = "timed out after " + timeout.Interval / 60000 + " minutes waiting for: " + string.Join(", ", waiting) + UiErrorText();
@@ -1840,6 +1876,11 @@ namespace CDriveCleaner
                         SelfTest1266.All(root, check);
                         SelfTest1266b.All(root, check);
                         SelfTest1267.All(root, check);
+                        SelfTest1268.All(root, check);
+                        SelfTest1269.All(root, check);
+                        SelfTest1270.All(root, check);
+                        SelfTest1272.All(root, check);
+                        SelfTest1279.All(root, check);
                     }
                     // ---- similar photos, empty folders, compression ----
                     {

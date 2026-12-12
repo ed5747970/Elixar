@@ -91,14 +91,22 @@ namespace CDriveCleaner
         }
 
         static readonly System.Text.RegularExpressions.Regex ProgramPath = new System.Text.RegularExpressions.Regex(
-            @"[A-Za-z]:\\[^""<>|*?\r\n]*?\.(exe|dll|msi|bat|cmd|com|ps1|vbs|js)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            // a path is at most 1024 characters here: unbounded, a crafted command of many "C:\" with no program in it makes this
+            // search take minutes to hours (each start reads to the end); the time limit is a last guard
+            @"[A-Za-z]:\\[^""<>|*?\r\n]{0,1024}?\.(exe|dll|msi|bat|cmd|com|ps1|vbs|js)\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase,
+            TimeSpan.FromSeconds(2));
+        public const int MaxCommand = 32767;   // Windows' longest command line
+        public const string TooLong = "(a command too long to check)";
 
         // the program files an uninstall command runs
         public static List<string> ProgramsIn(string uninstallString)
         {
             string s = uninstallString ?? "";
             try { s = Environment.ExpandEnvironmentVariables(s); } catch { }
-            return ProgramPath.Matches(s).Cast<System.Text.RegularExpressions.Match>().Select(m => m.Value.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            // longer than any command Windows can run: not checked, reported as one unknown program (so it counts as risky)
+            if (s.Length > MaxCommand) return new List<string> { TooLong };
+            try { return ProgramPath.Matches(s).Cast<System.Text.RegularExpressions.Match>().Select(m => m.Value.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList(); }
+            catch (System.Text.RegularExpressions.RegexMatchTimeoutException) { return new List<string> { TooLong }; }
         }
 
         // Windows' folder and Program Files: only administrators can change what is in them
@@ -116,7 +124,7 @@ namespace CDriveCleaner
         // running those as administrator could hand administrator rights to whatever replaced them
         public static List<string> RiskyPrograms(string uninstallString, Func<string, bool> signed)
         {
-            return ProgramsIn(uninstallString).Where(p => !InAdminFolder(p) && !signed(p)).ToList();
+            return ProgramsIn(uninstallString).Where(p => p == TooLong || (!InAdminFolder(p) && !signed(p))).ToList();   // unchecked = risky
         }
 
         // A location is only measured when it is a real app folder on C:, never a drive root or a shared system folder.
@@ -194,7 +202,7 @@ namespace CDriveCleaner
         public static void FillDetails(AppEntry a, Dictionary<string, DateTime> prefetch)
         {
             if (!SafeToMeasure(a.Location) || !Directory.Exists(a.Location)) return;
-            try { a.MeasuredBytes = Fs.SizeOf(a.Location); } catch { }
+            try { a.MeasuredBytes = Fs.SizeOfParallel(a.Location, 8); } catch { }   // several folders at once (a big app on a slow disk)
             DateTime? last = null;
             int seen = 0;
             var stack = new Stack<string>();
@@ -355,7 +363,7 @@ namespace CDriveCleaner
         {
             var a = SelectedApp();
             if (a == null || a.Location.Length == 0) return;
-            try { Shell.Open(a.Location); }
+            try { Shell.OpenFolder(a.Location); }   // written by the app (or anything you ran, for your account's apps): only a folder opens
             catch (Exception ex) { Log("Could not open the folder: " + ex.Message); }
         }
 
@@ -384,8 +392,8 @@ namespace CDriveCleaner
                     catch (Exception ue)
                     {
                         Log("Could not start the uninstaller without admin rights: " + ue.Message);
-                        if (Lang.Box(this, a.Name + " is installed for your account only, so Elixar runs its uninstaller without administrator rights. That did not work:\n" + ue.Message +
-                                "\n\nRun it as administrator instead? Only do this if you trust this app.\n\nCommand: " + a.Uninstall,
+                        if (Lang.Box(this, NameText.Plain(a.Name) + " is installed for your account only, so Elixar runs its uninstaller without administrator rights. That did not work:\n" + ue.Message +
+                                "\n\nRun it as administrator instead? Only do this if you trust this app.\n\nCommand: " + NameText.Plain(a.Uninstall),   // shown as it really is (no right-to-left tricks)
                                 "Elixar", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
                         Process.Start(cmd);
                     }
@@ -396,7 +404,7 @@ namespace CDriveCleaner
                     if (risky.Count > 0)
                     {
                         Log("Uninstaller for " + a.Name + " is unsigned and outside Program Files: " + string.Join(", ", risky));
-                        if (Lang.BoxNo(this, "The uninstaller of " + a.Name + " is not signed, and it sits in a folder other programs can change:\n\n" + string.Join("\n", risky) +
+                        if (Lang.BoxNo(this, "The uninstaller of " + NameText.Plain(a.Name) + " is not signed, and it sits in a folder other programs can change:\n\n" + string.Join("\n", risky.Select(NameText.Plain)) +
                                 "\n\nElixar runs with administrator rights, so running it from here would skip Windows' own permission prompt. " +
                                 "Safer: uninstall it from Windows' Installed apps (the button on this tab), which asks you first.\n\nRun it from Elixar anyway?",
                                 "Elixar") != DialogResult.Yes) return;
@@ -466,13 +474,13 @@ namespace CDriveCleaner
             appsList.Items.Clear();
             foreach (var a in apps)
             {
-                var lvi = new ListViewItem(a.Name) { Tag = a, UseItemStyleForSubItems = false };
+                var lvi = new ListViewItem(NameText.Plain(a.Name)) { Tag = a, UseItemStyleForSubItems = false };
                 lvi.SubItems.Add(a.Size > 0 ? Fs.Fmt(a.Size) + (a.SizeMeasured || !final ? "" : "*") : "?");
                 var last = lvi.SubItems.Add(final ? AppsData.LastUsedText(a) : "...");
                 if (final && AppsData.LooksUnused(a)) { last.ForeColor = CautionColor; lvi.ForeColor = CautionColor; }
                 lvi.SubItems.Add(a.Installed.HasValue ? a.Installed.Value.ToString("yyyy-MM-dd") : "");
-                lvi.SubItems.Add(a.Publisher);
-                var loc = lvi.SubItems.Add(a.Location);
+                lvi.SubItems.Add(NameText.Plain(a.Publisher));
+                var loc = lvi.SubItems.Add(NameText.Plain(a.Location));
                 loc.ForeColor = Color.DimGray;
                 lvi.ToolTipText = a.Name + (a.Version.Length > 0 ? "  " + a.Version : "") +
                     (final && !a.SizeMeasured && a.Size > 0 ? "\nSize as reported by the app (*), its folder could not be measured." : "");

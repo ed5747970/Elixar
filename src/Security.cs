@@ -172,7 +172,9 @@ namespace CDriveCleaner
         public static Dictionary<string, string[]> CheckMany(IEnumerable<string> files)
         {
             var res = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
-            var list = files.Where(f => !string.IsNullOrEmpty(f)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            // a file on another computer is never opened to check it: reaching for \\server\... sends your Windows sign-in
+            // there (the trick of November 2026's exploited Outlook hole), and a list in your own registry can name any server
+            var list = files.Where(f => !string.IsNullOrEmpty(f) && !Sys.IsNetworkPath(f)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
             if (!Win.IsWindows || list.Count == 0) return res;
             // the file list goes in as quoted data, never as part of the script; in batches that fit one command line
             var outs = new StringBuilder();
@@ -230,21 +232,30 @@ namespace CDriveCleaner
             if (!Win.IsWindows) { Directory.CreateDirectory(dir); return !Lx.On || (Lx.Private(dir, true) && Lx.OwnedSafely(dir, true)); }   // Linux: only you can open it (0700), and not a link
             try
             {
-                if (!Directory.Exists(dir)) Directory.CreateDirectory(dir, AdminOnly(usersRead));
+                if (!Directory.Exists(dir)) SafeFile.MakeDir(dir, AdminOnly(usersRead));   // made with every folder above held
                 else
                 {
                     var di = new DirectoryInfo(dir);
                     if ((di.Attributes & FileAttributes.ReparsePoint) != 0) return false;   // never lock through a link
                     if (!IsLocked(dir))
                     {
-                        if (OnlyAdminsMadeAnything(dir)) di.SetAccessControl(AdminOnly(usersRead));
+                        if (OnlyAdminsMadeAnything(dir))
+                        {
+                            // the rights are changed by name, so the folder and every folder above it are held meanwhile: none can be
+                            // swapped for a link that would send the change to one of Windows' folders
+                            using (var held = SafeDelete.HoldParents(Path.Combine(dir, "x")))
+                            {
+                                if (held == null || (new DirectoryInfo(dir).Attributes & FileAttributes.ReparsePoint) != 0) return false;
+                                di.SetAccessControl(AdminOnly(usersRead));
+                            }
+                        }
                         else
                         {
                             // someone else made it or put things in it: links or files planted inside can't be trusted,
                             // so it is set aside and a fresh folder is made
                             string aside = dir.TrimEnd('\\') + ".untrusted-" + DateTime.Now.ToString("yyyyMMddHHmmss");
                             try { Directory.Move(dir, aside); } catch { return false; }
-                            Directory.CreateDirectory(dir, AdminOnly(usersRead));
+                            SafeFile.MakeDir(dir, AdminOnly(usersRead));
                         }
                     }
                 }
@@ -331,7 +342,7 @@ namespace CDriveCleaner
     // (from HKLM\...\ProfileList, which only administrators can change); otherwise Windows' standard place is used.
     public static class UserDirs
     {
-        static string profile; static bool read;
+        static string profile; static volatile bool read;   // volatile: another thread that sees "read" sees the profile too
         public static string ProfileOverride;   // self-test
 
         public static string Profile
@@ -340,7 +351,14 @@ namespace CDriveCleaner
             {
                 if (ProfileOverride != null) return ProfileOverride;
                 if (read) return profile;
-                read = true;
+                lock (profileLock) { if (read) return profile; string p = ReadProfile(); profile = p; read = true; return p; }
+            }
+        }
+        static readonly object profileLock = new object();
+        static string ReadProfile()
+        {
+            string profile;
+            {
                 if (!Win.IsWindows) return profile = null;
                 try
                 {
@@ -390,11 +408,16 @@ namespace CDriveCleaner
             return p.TrimEnd('\\', '/').ToLowerInvariant();
         }
 
-        static List<string> exact, subtree;
+        static List<string> exact; static volatile List<string> subtree;   // volatile: set last, so a thread that sees it sees "exact" too
 
+        static readonly object initLock = new object();
         static void Init()
         {
-            if (exact != null) return;
+            if (subtree != null) return;
+            lock (initLock) { if (subtree == null) Build(); }
+        }
+        static void Build()
+        {
             var ex = new List<string>(); var sub = new List<string>();
             Func<Environment.SpecialFolder, string> F = f => { try { return Environment.GetFolderPath(f); } catch { return ""; } };
             string win = F(Environment.SpecialFolder.Windows);
@@ -420,7 +443,7 @@ namespace CDriveCleaner
                 if (!string.IsNullOrEmpty(users)) ex.Add(N(users));
             }
             if (Win.IsWindows) sub.Add(N(Install.Dir));
-            exact = ex.Distinct().ToList(); subtree = sub.Distinct().ToList();
+            exact = ex.Distinct().ToList(); subtree = sub.Distinct().ToList();   // subtree last: Init's "ready" sign
         }
 
         // true for Windows' own folders, drive roots and the main personal folders themselves
@@ -456,6 +479,54 @@ namespace CDriveCleaner
 
         [StructLayout(LayoutKind.Sequential)]
         struct FILE_DISPOSITION_INFO { [MarshalAs(UnmanagedType.U1)] public bool DeleteFile; }
+        [StructLayout(LayoutKind.Sequential)]
+        struct FILE_DISPOSITION_INFO_EX { public uint Flags; }
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool SetFileInformationByHandle(SafeFileHandle h, int cls, ref FILE_DISPOSITION_INFO_EX info, uint size);
+        // self-test only: acts as if Windows were too old for FileDispositionInfoEx (the fallback is tested on today's Windows)
+        public static bool DispositionExForTest;
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct FILE_ATTRIBUTE_TAG_INFO { public uint FileAttributes, ReparseTag; }
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool GetFileInformationByHandleEx(SafeFileHandle h, int cls, out FILE_ATTRIBUTE_TAG_INFO info, uint size);
+
+        // Changes a file's attributes as administrator the way a delete is done: through a handle checked to really be this file.
+        // "Look, then change by name" leaves a moment in which a folder above can become a link, and the change - with bits the
+        // one who set that up chose (hidden, system, read-only) - would land on a Windows file of the same name.
+        // decide(attributes, reparse tag) gives the new attributes, or null to leave the file alone.
+        public static bool SetAttributes(string path, Func<uint, uint, uint?> decide)
+        {
+            if (!Win.IsWindows) return false;
+            string full = Path.GetFullPath(path);
+            if (Protect.IsProtected(full)) return false;
+            string parent = Path.GetDirectoryName(full);
+            if (parent == null) return false;
+            if (!NoLinks(parent)) { Blocked++; return false; }
+            if (RaceForTest != null) RaceForTest();
+            // what the handle must show is the folder's own name, never a second look at where it leads:
+            // a link swapped in after the check above would be followed by that second look, and then trusted
+            string realParent = LongName(parent);
+            if (realParent == null) return false;
+            string expected = realParent.TrimEnd('\\') + "\\" + Path.GetFileName(full);
+            if (Protect.IsProtected(expected)) return false;
+            // opened the way Windows' own SetFileAttributes opens it - the entry itself, never what a link at the end leads to -
+            // then checked to sit where its name says; decide() sees its real reparse tag (a link's tag is not OneDrive's)
+            using (var h = CreateFileW(Long(full), FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | 4,
+                                       IntPtr.Zero, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, IntPtr.Zero))
+            {
+                if (h.IsInvalid) return false;
+                if (!Same(Final(h), expected)) { Blocked++; return false; }
+                FILE_ATTRIBUTE_TAG_INFO t;
+                if (!GetFileInformationByHandleEx(h, 9 /* FileAttributeTagInfo */, out t, (uint)Marshal.SizeOf(typeof(FILE_ATTRIBUTE_TAG_INFO)))) return false;
+                // a file with a second name (hard link) shares its attributes with the other name - maybe a Windows file: left alone
+                if ((t.FileAttributes & 0x10) == 0 && SmartScan.LinksOf(h) != 1) { Blocked++; return false; }
+                uint? now = decide(t.FileAttributes, t.ReparseTag);
+                if (now == null) return false;
+                var bi = new FILE_BASIC_INFO { FileAttributes = now.Value };   // times left at 0: unchanged
+                return SetFileInformationByHandle(h, 0, ref bi, (uint)Marshal.SizeOf(typeof(FILE_BASIC_INFO)));
+            }
+        }
 
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern bool GetFileInformationByHandleEx(SafeFileHandle h, int cls, out FILE_BASIC_INFO info, uint size);
@@ -463,6 +534,9 @@ namespace CDriveCleaner
         static extern bool SetFileInformationByHandle(SafeFileHandle h, int cls, ref FILE_BASIC_INFO info, uint size);
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern bool SetFileInformationByHandle(SafeFileHandle h, int cls, ref FILE_DISPOSITION_INFO info, uint size);
+
+        // self-test only: runs just after the "no links" check, where a test swaps a folder for a link
+        public static volatile Action RaceForTest;
 
         internal static string Long(string p) { return p.StartsWith(@"\\?\") ? p : p.StartsWith(@"\\") ? @"\\?\UNC\" + p.Substring(2) : @"\\?\" + p; }
 
@@ -518,7 +592,7 @@ namespace CDriveCleaner
             {
                 string full = Path.GetFullPath(path);
                 if (!NoLinks(Path.GetDirectoryName(full))) return false;
-                string parent = RealPath(Path.GetDirectoryName(full));
+                string parent = LongName(Path.GetDirectoryName(full));   // the name, not where it leads (see Delete)
                 using (var h = CreateFileW(Long(full), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | 4, IntPtr.Zero, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, IntPtr.Zero))
                     return !h.IsInvalid && parent != null && Same(Final(h), parent.TrimEnd('\\') + "\\" + Path.GetFileName(full));
             }
@@ -568,7 +642,8 @@ namespace CDriveCleaner
             string parent = Path.GetDirectoryName(full.TrimEnd('\\'));
             if (parent == null) return false;
             if (!NoLinks(parent)) { Blocked++; return false; }   // a link somewhere above it could lead into Windows' folders
-            string realParent = RealPath(parent);
+            if (RaceForTest != null) RaceForTest();
+            string realParent = LongName(parent);   // the name, not a second look at where it leads (see Delete)
             if (realParent == null) return false;
             string expected = realParent.TrimEnd('\\') + "\\" + Path.GetFileName(full.TrimEnd('\\'));
             if (Protect.IsProtected(expected)) return false;
@@ -587,7 +662,10 @@ namespace CDriveCleaner
             string parent = Path.GetDirectoryName(full);
             if (parent == null) return false;
             if (!NoLinks(parent)) { Blocked++; return false; }
-            string realParent = RealPath(parent);
+            if (RaceForTest != null) RaceForTest();
+            // what the handle must show is the folder's own name, never a second look at where it leads:
+            // a link swapped in after the check above would be followed by that second look, and then trusted
+            string realParent = LongName(parent);
             if (realParent == null) return false;
             string expected = realParent.TrimEnd('\\') + "\\" + Path.GetFileName(full);
             if (Protect.IsProtected(expected)) return false;
@@ -641,6 +719,23 @@ namespace CDriveCleaner
                         if (!Remove(path.TrimEnd('\\') + "\\" + name, real.TrimEnd('\\') + "\\" + name, depth + 1)) all = false;
                     }
                     if (!all) return false;
+                }
+                if (!dir)
+                {
+                    // a file is deleted without changing its attributes: Windows (10 1809 and later) can ignore read-only itself.
+                    // Clearing them first would also clear them on any other name of the same file (a hard link), which could be
+                    // a Windows file - the one thing this must never touch.
+                    if (!DispositionExForTest)
+                    {
+                        var ex = new FILE_DISPOSITION_INFO_EX { Flags = 0x1 /* DELETE */ | 0x10 /* IGNORE_READONLY_ATTRIBUTE */ };
+                        if (SetFileInformationByHandle(h, 21 /* FileDispositionInfoEx */, ref ex, 4)) return true;
+                        int err = Marshal.GetLastWin32Error();
+                        // invalid parameter / invalid function / not supported: Windows (or the drive's file system) is too old for it;
+                        // any other answer (in use, access denied) is the answer
+                        if (err != 87 && err != 1 && err != 50) return false;
+                    }
+                    // older Windows: attributes are cleared only on a file with no second name
+                    if ((bi.FileAttributes & 0x1) != 0 && SmartScan.LinksOf(h) != 1) { Blocked++; return false; }
                 }
                 var clear = new FILE_BASIC_INFO { FileAttributes = dir ? ATTR_DIRECTORY | (link ? ATTR_REPARSE : 0) : ATTR_NORMAL };
                 if ((bi.FileAttributes & 0x1) != 0 || (bi.FileAttributes & 0x4) != 0 || (bi.FileAttributes & 0x2) != 0)   // read-only, system, hidden
@@ -719,11 +814,19 @@ namespace CDriveCleaner
     public static class Paths
     {
         static bool ready;
-        static string chosen;
+        static volatile string chosen;
         public static string DataProblem;   // shown in the log when Elixar's data folder had to move
+        static readonly object dataLock = new object();
         public static string Data
         {
             get
+            {
+                if (chosen != null) return chosen;
+                lock (dataLock) return DataLocked();
+            }
+        }
+        static string DataLocked()
+        {
             {
                 if (!Win.IsWindows)
                 {
@@ -779,6 +882,19 @@ namespace CDriveCleaner
             string stem = Path.GetFileNameWithoutExtension(name);
             foreach (var n in new[] { name, stem + ".txt", stem + "-old" + Path.GetExtension(name), stem + "-old.txt" }.Distinct())
                 try { string from = FileIn(n), to = Path.Combine(dir, n); if (!File.Exists(to) && File.Exists(from) && !Links.IsLink(from)) File.Move(from, to); } catch { }
+            return now;
+        }
+
+        // Elixar's data folder can be read by every account on this PC (scheduled parts that run as you read their settings
+        // there). What says something about you goes into a folder only administrators can open: the sites you keep signed in
+        // to, for one. A file from before is moved in once.
+        public static string PrivateIn(string name)
+        {
+            if (!Win.IsWindows || !Sys.IsAdmin()) return FileIn(name);
+            string dir = Path.Combine(Data, "private");
+            if (!Locked.Lock(dir, false)) return FileIn(name);
+            string now = Path.Combine(dir, name), old = FileIn(name);
+            try { if (!File.Exists(now) && File.Exists(old) && !Links.IsLink(old)) File.Move(old, now); } catch { }
             return now;
         }
 
@@ -971,12 +1087,43 @@ namespace CDriveCleaner
         // Windows looks for a DLL in the program's own folder first. For a copy in Downloads, any program could put a fake
         // DLL there, and Elixar runs as administrator. From here on, DLLs come only from System32; the current folder is
         // never searched, and SearchPath uses its safe order.
+        // Every text pattern in the program gets a time limit by default (5 s). The ones run on outside text have their own,
+        // shorter limits; this is the net under the rest: a pattern that ever met text making it run long would stop with
+        // an error (caught where it runs) instead of freezing Elixar. Must run before the first pattern is made.
+        public static void RegexSafetyNet()
+        {
+            try { AppDomain.CurrentDomain.SetData("REGEX_DEFAULT_MATCH_TIMEOUT", TimeSpan.FromSeconds(5)); } catch { }
+        }
+
         public static void HardenDllSearch()
         {
             if (!Win.IsWindows) return;
             try { SetDllDirectoryW(""); } catch { }
             try { DllSearchHardened = SetDefaultDllDirectories(LoadFromSystem32); } catch { }   // Windows 8+, or 7 with KB2533623
             try { SetSearchPathMode(SafeSearchPermanent); } catch { }
+            HardenJunctions();
+        }
+
+        // RedirectionGuard (Windows 11): this process never goes through a folder link (junction) that someone without
+        // administrator rights made. That is the trick behind 2026's Defender and Windows Update holes (RedSun, ShieldBreak,
+        // CVE-2026-81963): a link swapped in while a program running as administrator works, sending its file work into
+        // Windows. Elixar already checks every path it changes; this makes Windows refuse such links for it too.
+        // Links Windows itself or an administrator made (Move off C:, the old "My Documents" ones) still work.
+        [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetProcessMitigationPolicy(int policy, ref uint flags, IntPtr size);
+        [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetProcessMitigationPolicy(IntPtr process, int policy, ref uint flags, IntPtr size);
+        [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+        const int ProcessRedirectionTrustPolicy = 16;
+        public static bool JunctionsHardened;   // for the self-test
+        public static void HardenJunctions()
+        {
+            if (!Win.IsWindows || JunctionsHardened) return;
+            try { uint enforce = 1; JunctionsHardened = SetProcessMitigationPolicy(ProcessRedirectionTrustPolicy, ref enforce, new IntPtr(4)); } catch { }
+        }
+        // Windows' own answer: is the guard on for this process? (null: this Windows doesn't have it)
+        public static bool? JunctionGuardOn()
+        {
+            if (!Win.IsWindows) return null;
+            try { uint f = 0; if (!GetProcessMitigationPolicy(GetCurrentProcess(), ProcessRedirectionTrustPolicy, ref f, new IntPtr(4))) return null; return (f & 1) != 0; } catch { return null; }
         }
     }
 }

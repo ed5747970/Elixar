@@ -35,7 +35,7 @@ namespace CDriveCleaner
         {
             get
             {
-                string la = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                string la = UserDirs.Local;   // inside your real profile, even if your registry points Local AppData elsewhere
                 if (string.IsNullOrEmpty(la)) la = Path.GetTempPath();
                 return Path.Combine(Path.Combine(la, "Elixar"), "platform-tools");
             }
@@ -79,7 +79,7 @@ namespace CDriveCleaner
         {
             if (Exe != null) return Exe;
             var dirs = new List<string> { SafeDir, ToolsDir, Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "platform-tools") };
-            string la = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string la = UserDirs.Local;
             if (!string.IsNullOrEmpty(la)) dirs.Add(la + "\\Android\\Sdk\\platform-tools");
             foreach (var p in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';'))
                 if (p.Trim().Length > 0) dirs.Add(p.Trim().Trim('"').TrimEnd('\\'));
@@ -338,7 +338,7 @@ namespace CDriveCleaner
             {
                 var l = raw.Trim();
                 var m = Regex.Match(l, @"^(App|App Data|App Cache|Photos|Videos|Audio|Downloads|System|Other) Size: (\d+)$");
-                if (m.Success) { split.Add(new StorageSplit { Label = m.Groups[1].Value, Bytes = long.Parse(m.Groups[2].Value) }); continue; }
+                if (m.Success) { split.Add(new StorageSplit { Label = m.Groups[1].Value, Bytes = Math.Max(0, Num.L(m.Groups[2].Value)) }); continue; }
                 if (l.StartsWith("Package Names: ")) names = Regex.Matches(l, "\"([^\"]*)\"").Cast<Match>().Select(x => x.Groups[1].Value).ToArray();
                 else if (l.StartsWith("App Sizes: ")) app = Nums(l);
                 else if (l.StartsWith("App Data Sizes: ")) data = Nums(l);
@@ -495,6 +495,7 @@ namespace CDriveCleaner
                 if (sec == "D") { disk.AppendLine(l); continue; }
                 if (sec == "T")
                 {
+                    if (l.Length > 4096) continue;   // from the phone: a real line is short (a crafted long one made this search slow)
                     var m = Regex.Match(l, "package=(\\S+) .*?lastTimeUsed=\"([0-9]{4}-[0-9]{2}-[0-9]{2} [0-9:]{8})\"");
                     DateTime t;
                     if (m.Success && DateTime.TryParseExact(m.Groups[2].Value, "yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out t))

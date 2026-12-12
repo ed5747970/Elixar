@@ -34,7 +34,9 @@ namespace CDriveCleaner
             string t = p[2].Trim(); int a;
             if (d == null || w == null || !int.TryParse(p[3].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out a) || !Ages.Contains(a)) return null;
             if (t.Length == 4) t = "0" + t;
-            if (t.Length != 5 || t[2] != ':' || !char.IsDigit(t[0]) || !char.IsDigit(t[1]) || !char.IsDigit(t[3]) || !char.IsDigit(t[4])) return null;
+            // 0-9 only: char.IsDigit also takes other scripts' digits (٣), which int.Parse then refuses with an error
+            Func<char, bool> dg = c => c >= '0' && c <= '9';
+            if (t.Length != 5 || t[2] != ':' || !dg(t[0]) || !dg(t[1]) || !dg(t[3]) || !dg(t[4])) return null;
             int h = int.Parse(t.Substring(0, 2), CultureInfo.InvariantCulture), m = int.Parse(t.Substring(3), CultureInfo.InvariantCulture);
             if (h > 23 || (m != 0 && m != 30)) return null;
             return new ItemRule { Do = d, When = w, Time = t, Age = a };

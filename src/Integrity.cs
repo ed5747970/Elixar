@@ -42,11 +42,11 @@ namespace CDriveCleaner
 
         void Fill()
         {
-            Task.Factory.StartNew(() => Report()).ContinueWith(t => { if (!IsDisposed) BeginInvoke((Action)(() =>
+            Task.Factory.StartNew(() => Report()).ContinueWith(t => { if (IsDisposed || !IsHandleCreated) return; try { BeginInvoke((Action)(() =>
             {
                 box.Text = t.IsFaulted ? t.Exception.GetBaseException().Message : t.Result;
                 btnInstall.Enabled = Win.IsWindows && Sys.IsAdmin() && !Install.RunningInstalled;
-            })); });
+            })); } catch (InvalidOperationException) { } });
         }
 
         public string Report()

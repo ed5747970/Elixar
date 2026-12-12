@@ -74,14 +74,21 @@ namespace CDriveCleaner
             return vers.OrderByDescending(x => x.Item1).Skip(1).Select(x => x.Item2).ToList();
         }
 
+        public static Func<string> SteamSettingOverride;   // self-test: what your registry says
         public static string SteamPath()
         {
             try
             {
-                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam"))
+                using (var k = SteamSettingOverride != null ? null : Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam"))
                 {
-                    var p = k == null ? null : k.GetValue("SteamPath") as string;
-                    if (!string.IsNullOrEmpty(p)) return p.Replace('/', '\\');
+                    var p = SteamSettingOverride != null ? SteamSettingOverride() : k == null ? null : k.GetValue("SteamPath") as string;
+                    // your own registry (any program you run can change it) names the folder whose caches Elixar empties as
+                    // administrator: only a real Steam folder counts
+                    if (!string.IsNullOrEmpty(p))
+                    {
+                        p = p.Replace('/', '\\');
+                        if (Path.IsPathRooted(p) && !p.StartsWith(@"\\") && !Protect.IsProtected(p) && File.Exists(Path.Combine(p, "steam.exe")) && SafeDelete.NoLinks(p)) return p;
+                    }
                 }
             }
             catch { }
@@ -109,6 +116,10 @@ namespace CDriveCleaner
             string steam = SteamPath();
             Func<IEnumerable<string>> steamDirs = () => new[] { Path.Combine(steam, "appcache", "httpcache"), Path.Combine(steam, "steamapps", "shadercache"), Path.Combine(L, "Steam", "htmlcache") };
             Func<IEnumerable<string>> vscode = () => ChromiumCaches(Path.Combine(R, "Code"), 2).Concat(new[] { Path.Combine(R, "Code", "CachedData"), Path.Combine(R, "Code", "CachedExtensionVSIXs"), Path.Combine(R, "Code", "logs") });
+            // AI code editors built on VS Code keep the same caches, each in its own folder
+            string[] aiEditors = { "Cursor", "Windsurf", "Trae", "Kiro" };
+            Func<IEnumerable<string>> aiEd = () => aiEditors.Select(n => Path.Combine(R, n)).Where(d => Directory.Exists(d) && (new DirectoryInfo(d).Attributes & FileAttributes.ReparsePoint) == 0)
+                .SelectMany(d => ChromiumCaches(d, 2).Concat(new[] { Path.Combine(d, "CachedData"), Path.Combine(d, "CachedExtensionVSIXs"), Path.Combine(d, "logs") }));
             string extDir = Path.Combine(U, ".vscode", "extensions");
             Func<IEnumerable<string>> claudeOld = () => Dirs(Path.Combine(L, "Packages"), "Claude_*").Select(p => Path.Combine(p, "LocalCache", "Roaming", "Claude", "claude-code"))
                                                          .Concat(new[] { Path.Combine(R, "Claude", "claude-code") }).SelectMany(OldVersionFolders);
@@ -138,49 +149,52 @@ namespace CDriveCleaner
             {
                 new CleanItem { Name = "Discord cache", Tier = Tier.Safe, Where = Path.Combine(R, "discord") + @"\...\Cache", Procs = new[] { "Discord*" },
                     Info = "Images and code Discord downloaded. Your messages and settings are kept. Discord must be closed.",
-                    Measure = () => Sum(discord()), Clean = log => ClearAll(discord()) },
-                new CleanItem { Name = "Microsoft Teams cache", Tier = Tier.Safe, Where = "Teams app data (Cache, GPUCache, Code Cache)", Procs = new[] { "ms-teams", "Teams" },
+                    Paths = () => discord(), Measure = () => Sum(discord()), Clean = log => ClearAll(discord()) },
+                new CleanItem { PerAccount = true, Name = "Microsoft Teams cache", Tier = Tier.Safe, Where = "Teams app data (Cache, GPUCache, Code Cache)", Procs = new[] { "ms-teams", "Teams" },
                     Info = "Cached pictures and web files. Your chats are kept online. Teams must be closed.",
-                    Measure = () => Sum(teams()), Clean = log => ClearAll(teams()) },
+                    Paths = () => teams(), Measure = () => Sum(teams()), Clean = log => ClearAll(teams()) },
                 new CleanItem { Name = "Spotify cache", Tier = Tier.Review, Where = Path.Combine(L, "Spotify", "Data"), Procs = new[] { "Spotify" },
                     Info = "Songs Spotify cached for streaming. If you downloaded songs for offline listening they may need to download again. Spotify must be closed.",
-                    Measure = () => MeasureAll(spotifyData()) + Sum(spotifyWeb()), Clean = log => { ClearAll(spotifyData()); ClearAll(spotifyWeb()); } },
+                    Paths = () => spotifyData(), Measure = () => MeasureAll(spotifyData()) + Sum(spotifyWeb()), Clean = log => { ClearAll(spotifyData()); ClearAll(spotifyWeb()); } },
                 new CleanItem { Name = "Epic Games Launcher cache", Tier = Tier.Safe, Where = Path.Combine(L, "EpicGamesLauncher", "Saved") + @"\webcache*, Logs", Procs = new[] { "EpicGamesLauncher", "EpicWebHelper" },
                     Info = "Store pages and logs the launcher saved. Your games are not touched. The launcher must be closed.",
-                    Measure = () => MeasureAll(epic()), Clean = log => ClearAll(epic()) },
+                    Paths = () => epic(), Measure = () => MeasureAll(epic()), Clean = log => ClearAll(epic()) },
                 new CleanItem { Name = "EA app cache", Tier = Tier.Safe, Where = Path.Combine(L, "Electronic Arts") + @"\...\Cache", Procs = new[] { "EADesktop" },
                     Info = "Web cache of the EA app. Your games are not touched. The EA app must be closed.",
-                    Measure = () => Sum(ea()), Clean = log => ClearAll(ea()) },
+                    Paths = () => ea(), Measure = () => Sum(ea()), Clean = log => ClearAll(ea()) },
                 new CleanItem { Name = "Steam caches", Tier = Tier.Safe, Where = steam + @"\appcache\httpcache, steamapps\shadercache", Procs = new[] { "steam", "steamwebhelper" },
                     Info = "Steam's web cache and game shader caches. Games rebuild shaders (short stutter the first time). Your games are not touched. Steam must be closed.",
-                    Measure = () => MeasureAll(steamDirs()), Clean = log => ClearAll(steamDirs()) },
+                    Paths = () => steamDirs(), Measure = () => MeasureAll(steamDirs()), Clean = log => ClearAll(steamDirs()) },
                 new CleanItem { Name = "VS Code cache", Tier = Tier.Safe, Where = Path.Combine(R, "Code") + @"\Cache, CachedData, logs", Procs = new[] { "Code" },
                     Info = "VS Code's caches and logs. Settings, extensions and open folders are kept. VS Code must be closed.",
-                    Measure = () => vscode().Sum(d => Fs.MeasureIn(d)), Clean = log => ClearAll(vscode()) },
+                    Paths = () => vscode(), Measure = () => vscode().Sum(d => Fs.MeasureIn(d)), Clean = log => ClearAll(vscode()) },
+                new CleanItem { PerAccount = true, Name = "AI code editors' caches (Cursor, Windsurf, Trae, Kiro)", Tier = Tier.Safe, Where = @"AppData\Roaming\<editor>\Cache, CachedData, logs", Procs = aiEditors,
+                    Info = "Caches, downloaded updates and logs of AI code editors built on VS Code. Settings, extensions, chats and open folders are kept. The editor must be closed.",
+                    Paths = () => aiEd(), Measure = () => aiEd().Sum(d => Fs.MeasureIn(d)), Clean = log => ClearAll(aiEd()) },
                 new CleanItem { Name = "Old VS Code extension versions", Tier = Tier.Safe, Where = extDir, Procs = new[] { "Code" },
                     Info = "Older copies of extensions that were updated. The newest version of each extension is kept. VS Code must be closed.",
-                    Measure = () => Sum(OldExtensionFolders(extDir)), Clean = log => Del(OldExtensionFolders(extDir)) },
-                new CleanItem { Name = "Old Claude Code versions", Tier = Tier.Safe, Where = @"Claude app data\claude-code\<old versions>",
+                    Paths = () => OldExtensionFolders(extDir), Measure = () => Sum(OldExtensionFolders(extDir)), Clean = log => Del(OldExtensionFolders(extDir)) },
+                new CleanItem { PerAccount = true, Name = "Old Claude Code versions", Tier = Tier.Safe, Where = @"Claude app data\claude-code\<old versions>",
                     Info = "Older versions the Claude app kept after updating. The newest version is kept; files in use are skipped.",
-                    Measure = () => Sum(claudeOld()), Clean = log => Del(claudeOld()) },
-                new CleanItem { Name = "Developer caches (npm, pip, yarn, NuGet, Gradle, Go)", Tier = Tier.Safe, Where = @"npm-cache, pip\cache, Yarn\Cache, NuGet\v3-cache, .gradle\caches ...",
+                    Paths = () => claudeOld(), Measure = () => Sum(claudeOld()), Clean = log => Del(claudeOld()) },
+                new CleanItem { PerAccount = true, Name = "Developer caches (npm, pip, yarn, NuGet, Gradle, Go)", Tier = Tier.Safe, Where = @"npm-cache, pip\cache, Yarn\Cache, NuGet\v3-cache, .gradle\caches ...",
                     Info = "Package download caches. Tools download again when needed (needs internet). Projects are not touched.",
-                    Measure = () => MeasureAll(dev()), Clean = log => ClearAll(dev()) },
+                    Paths = () => dev(), Measure = () => MeasureAll(dev()), Clean = log => ClearAll(dev()) },
                 new CleanItem { Name = "NuGet global packages", Tier = Tier.Review, Where = nugetPkgs, Procs = new[] { "devenv", "dotnet", "msbuild" },
                     Info = "All NuGet packages your .NET projects use. They are downloaded again on the next build (needs internet; slower first build). Close Visual Studio first.",
                     Measure = () => Fs.MeasureIn(nugetPkgs), Clean = log => Fs.ClearIn(nugetPkgs) },
                 new CleanItem { Name = "Telegram Desktop cache", Tier = Tier.Safe, Where = Path.Combine(R, "Telegram Desktop", "tdata") + @"\user_data", Procs = new[] { "Telegram" },
                     Info = "Photos, videos and files Telegram downloaded while you chatted. Everything stays in Telegram's cloud and downloads again when you open it. Telegram must be closed.",
-                    Measure = () => MeasureAll(telegram()), Clean = log => ClearAll(telegram()) },
-                new CleanItem { Name = "WhatsApp Desktop cache", Tier = Tier.Safe, Where = @"WhatsApp app data\...\Cache", Procs = new[] { "WhatsApp" },
+                    Paths = () => telegram(), Measure = () => MeasureAll(telegram()), Clean = log => ClearAll(telegram()) },
+                new CleanItem { PerAccount = true, Name = "WhatsApp Desktop cache", Tier = Tier.Safe, Where = @"WhatsApp app data\...\Cache", Procs = new[] { "WhatsApp" },
                     Info = "WhatsApp's web cache on this PC. Your chats and media are kept. WhatsApp must be closed.",
-                    Measure = () => Sum(whatsapp()), Clean = log => ClearAll(whatsapp()) },
+                    Paths = () => whatsapp(), Measure = () => Sum(whatsapp()), Clean = log => ClearAll(whatsapp()) },
                 new CleanItem { Name = "Zoom cache and logs", Tier = Tier.Safe, Where = Path.Combine(R, "Zoom"), Procs = new[] { "Zoom" },
                     Info = "Zoom's web cache and logs. Recordings and settings are kept. Zoom must be closed.",
-                    Measure = () => Sum(zoom()), Clean = log => ClearAll(zoom()) },
-                new CleanItem { Name = "Other browsers' cache (Firefox, Brave, Opera, Vivaldi)", Tier = Tier.Safe, Where = "Browser profiles", Procs = new[] { "firefox", "brave", "opera", "vivaldi" },
+                    Paths = () => zoom(), Measure = () => Sum(zoom()), Clean = log => ClearAll(zoom()) },
+                new CleanItem { PerAccount = true, Name = "Other browsers' cache (Firefox, Brave, Opera, Vivaldi)", Tier = Tier.Safe, Where = "Browser profiles", Procs = new[] { "firefox", "brave", "opera", "vivaldi" },
                     Info = "Cached web pages and images. History, passwords and logins are kept. The browsers must be closed.",
-                    Measure = () => MeasureAll(browsers()), Clean = log => ClearAll(browsers()) },
+                    Paths = () => browsers(), Measure = () => MeasureAll(browsers()), Clean = log => ClearAll(browsers()) },
                 new CleanItem { Name = "Docker unused data", Tier = Tier.Review, Where = "docker system prune",
                     Info = "Stopped containers, unused networks, dangling images and build cache, removed with Docker's own prune command. Running containers and images in use are kept. Docker Desktop must be running.",
                     Measure = () => Docker.Exe() == null ? 0 : -1,
@@ -194,7 +208,7 @@ namespace CDriveCleaner
                 new CleanItem { Name = "NVIDIA app update downloads", Tier = Tier.Caution, Where = nvOta,
                     Info = "Driver and app installers the NVIDIA app downloaded for updates. Moved to Undo for 7 days first. The NVIDIA app downloads again if it needs them.",
                     Measure = () => Fs.MeasureIn(nvOta), Clean = log => Quarantine.MoveToUndo("NVIDIA app update downloads", Dirs(nvOta, "*"), log) },
-            };
+            }.Concat(MoreCaches.Items()).ToList();
         }
     }
 }

@@ -124,6 +124,12 @@ namespace CDriveCleaner
             return r;
         }
 
+        // self-test: a fill that leaves `room` bytes free less than now (a few MB), into the given folder
+        public static long FillForTest(string root, long room, out string error)
+        {
+            return Fill(root, false, Math.Max(0, FreeOf(root) - room), null, CancellationToken.None, out error);
+        }
+
         // fills the free space with files Windows deletes when they are closed; returns the bytes written
         static long Fill(string root, bool random, long reserve, Action<long, long> progress, CancellationToken tok, out string error)
         {
@@ -132,9 +138,25 @@ namespace CDriveCleaner
             var open = new List<FileStream>();
             long written = 0, total = Math.Max(1, FreeOf(root) - reserve);
             var buf = new byte[4 << 20];
+            IDisposable held = null;
             try
             {
-                Directory.CreateDirectory(dir);
+                if (Win.IsWindows)
+                {
+                    // On a drive other than C:, any account may make folders at the top. A folder of this name made by someone
+                    // else, or a link put there (to C:\Windows\System32, say), would take the fill files - written as
+                    // administrator - somewhere else, and fill that drive instead. So: a link or a leftover goes first (a link as
+                    // a link, never what it leads to), the folder is made for administrators only (nobody else can rename or
+                    // swap it), held open while the files are written, and checked to really be on this drive.
+                    if ((Directory.Exists(dir) || File.Exists(dir)) && !SafeDelete.Delete(dir)) throw new IOException(dir + " is in the way and couldn't be removed.");
+                    if (!Locked.Lock(dir)) throw new IOException(dir + " couldn't be made for administrators only.");
+                    held = SafeDelete.HoldParents(Path.Combine(dir, "x"));
+                    string real = SafeDelete.RealPath(dir);
+                    if (held == null || real == null || !SafeDelete.Same(real, SafeDelete.LongName(Path.GetFullPath(dir))) ||
+                        !string.Equals(Path.GetPathRoot(real), Path.GetPathRoot(Path.GetFullPath(root)), StringComparison.OrdinalIgnoreCase))
+                        throw new IOException(dir + " leads somewhere else.");
+                }
+                else Directory.CreateDirectory(dir);
                 try { new DirectoryInfo(dir).Attributes |= FileAttributes.Hidden; } catch { }
                 bool full = false;
                 for (int n = 0; !full && !tok.IsCancellationRequested; n++)
@@ -162,7 +184,9 @@ namespace CDriveCleaner
             finally
             {
                 foreach (var fs in open) try { fs.Dispose(); } catch { }   // closing deletes each file
-                try { if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir); } catch { }
+                if (held != null) held.Dispose();
+                // its own folder, if empty, by handle: the drive's top folder may be one anyone can write to
+                try { if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) SafeDelete.RemoveEmptyDir(dir); } catch { }
             }
             return written;
         }
@@ -190,6 +214,9 @@ namespace CDriveCleaner
                 string p = F(f); if (!string.IsNullOrEmpty(p)) yield return p;
             }
             if (Win.IsWindows) { yield return Paths.Data; yield return Install.Dir; }
+            // the real AppData too (your registry can point the names above somewhere else)
+            string home = UserDirs.Home;
+            if (Win.IsWindows && !string.IsNullOrEmpty(home)) yield return Path.Combine(home, "AppData");
         }
 
         static bool Under(string path, string folder)
@@ -215,6 +242,13 @@ namespace CDriveCleaner
                 if ((a & FileAttributes.ReparsePoint) != 0) return "a link";
                 if ((a & FileAttributes.System) != 0) return "a system file";
                 if (!SafeDelete.RealPathMatches(full)) return "a link is in the way";
+                // a second name (hard link) is the same data: overwriting this name would destroy the other one too (maybe a Windows file)
+                if (Win.IsWindows)
+                {
+                    uint names = SmartScan.Links(full);
+                    if (names > 1) return "a file with a second name (a hard link): shredding it would destroy the other one too";
+                    if (names == 0) return "the file couldn't be checked (in use?)";
+                }
                 return null;
             }
             catch (Exception e) { return e.Message; }
@@ -228,12 +262,18 @@ namespace CDriveCleaner
             long size = 0;
             try
             {
-                if ((File.GetAttributes(full) & FileAttributes.ReadOnly) != 0) File.SetAttributes(full, File.GetAttributes(full) & ~FileAttributes.ReadOnly);
-                string expected = Win.IsWindows ? SafeDelete.RealPath(full) : full;
+                // read-only taken off through a checked handle (by name, a folder swapped for a link would pass it to a Windows file)
+                if (Win.IsWindows) { if (!SafeDelete.SetAttributes(full, (at, tag) => (at & 0x410) != 0 ? (uint?)null : (at & 0x1) == 0 ? 0u /* 0 = leave as is */ : ((at & 0x31A6u) == 0 ? 0x80u : (at & 0x31A6u)))) { error = "a link is in the way"; return false; } }
+                else if ((File.GetAttributes(full) & FileAttributes.ReadOnly) != 0) File.SetAttributes(full, File.GetAttributes(full) & ~FileAttributes.ReadOnly);
+                // the file's own name, spelled out - never where it leads: a folder above swapped for a link after the checks
+                // would otherwise be followed here and the file behind it (another account's, or Windows') overwritten
+                if (SafeDelete.RaceForTest != null) SafeDelete.RaceForTest();
+                string expected = Win.IsWindows ? SafeDelete.LongName(full) : full;
                 using (var fs = new FileStream(full, FileMode.Open, FileAccess.ReadWrite, FileShare.None, 1 << 16, FileOptions.WriteThrough))
                 {
                     // held open with no sharing: check it is still the same file in the same place
                     if (Win.IsWindows && !SafeDelete.Same(SafeDelete.Final(fs.SafeFileHandle), expected)) { error = "a link is in the way"; return false; }
+                    if (Win.IsWindows) { uint names = SmartScan.LinksOf(fs.SafeFileHandle); if (names != 1) { error = names > 1 ? "a file with a second name (a hard link): shredding it would destroy the other one too" : "the file couldn't be checked (in use?)"; return false; } }
                     size = fs.Length;
                     var buf = new byte[1 << 20];
                     for (int pass = 1; pass <= passes; pass++)

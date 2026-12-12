@@ -269,9 +269,14 @@ namespace CDriveCleaner
                     UserDirs.ProfileOverride = prof;
                     foreach (var it in Catalog.Build().Where(i => !i.Privacy))
                     {
-                        bool own = prof != null && (it.Where ?? "").IndexOf(prof, StringComparison.OrdinalIgnoreCase) >= 0;
+                        // an account's own item: its folder is in "Where", or the item says so (Teams, developer caches, other
+                        // apps' caches... show no path); before 1.2.73 those were counted for the first account only
+                        bool own = prof != null && (it.PerAccount || (it.Where ?? "").IndexOf(prof, StringComparison.OrdinalIgnoreCase) >= 0);
                         if (!own && !first) continue;   // the PC's items: measured once
-                        long b; try { b = it.Measure(); } catch { b = -1; }
+                        long b;
+                        MoreCaches.AccountOnly = !first;
+                        try { b = it.Measure(); } catch { b = -1; }
+                        finally { MoreCaches.AccountOnly = false; }
                         CureItem c;
                         if (!total.TryGetValue(it.Name, out c)) total[it.Name] = c = new CureItem { Name = it.Name, Tier = it.Tier.ToString().ToLowerInvariant(), Auto = it.DefaultOn, Bytes = 0 };
                         if (b > 0) c.Bytes += b;
@@ -296,7 +301,7 @@ namespace CDriveCleaner
                 {
                     UserDirs.ProfileOverride = prof;
                     var locs = DashData.Build();
-                    foreach (var l in locs) DashData.Measure(l);
+                    DashData.MeasureAll(locs, null, null);   // several folders at once, at this thread's (low) priority
                     DashData.ComputeOwn(locs);
                     foreach (var l in locs.Where(x => x.Bytes.HasValue))
                     {
@@ -471,11 +476,14 @@ namespace CDriveCleaner
                 int fails = 0;
                 while (true)
                 {
-                    var r = SendOnce();
+                    // nothing in one round (a settings or status file that can't be read, a full disk) may stop the service
+                    CureAgent.Result r;
+                    try { r = SendOnce(); }
+                    catch (Exception e) { r = new CureAgent.Result { Error = "This round failed: " + e.Message }; }
                     // no settings yet (waiting for Group Policy): look again every 5 minutes; that only reads the registry
                     int minutes = r.Sent ? r.NextMinutes : r.NoSettings ? CureProtocol.MinInterval : Math.Min(60, CureProtocol.MinInterval << Math.Min(fails, 4));
                     fails = r.Sent || r.NoSettings ? 0 : fails + 1;
-                    WriteStatus(r);
+                    try { WriteStatus(r); } catch { }
                     double jitter = minutes * 60 * (0.9 + rnd.NextDouble() * 0.2);
                     if (stop.WaitOne(TimeSpan.FromSeconds(jitter))) return;
                 }

@@ -35,8 +35,8 @@ namespace CDriveCleaner
             btnAutoOff.Click += (o, e) => SwitchAutostarts(false);
             btnAutoOn.Click += (o, e) => SwitchAutostarts(true);
             btnAutoScan.Click += (o, e) => ScanAutostarts();
-            btnAutoTasks.Click += (o, e) => { try { System.Diagnostics.Process.Start(Win.SystemExe("mmc.exe"), Sys.ArgQuote(Win.SystemExe("taskschd.msc"))); } catch { } };
-            btnAutoServices.Click += (o, e) => { try { System.Diagnostics.Process.Start(Win.SystemExe("mmc.exe"), Sys.ArgQuote(Win.SystemExe("services.msc"))); } catch { } };
+            btnAutoTasks.Click += (o, e) => { OpenConsole("taskschd.msc"); };
+            btnAutoServices.Click += (o, e) => { OpenConsole("services.msc"); };
             chkAutoWindows.CheckedChanged += (o, e) => ShowAutostarts();
             UpdateAutoButtons();
         }
@@ -79,13 +79,13 @@ namespace CDriveCleaner
             foreach (var e in list.OrderBy(x => x.Flag == StartupFlag.Danger ? 0 : x.Flag == StartupFlag.Review ? 1 : 2).ThenBy(x => x.Name))
             {
                 var g = e.Flag == StartupFlag.Leftover ? gLeft : e.Flag == StartupFlag.Ok ? gOk : gLook;
-                var r = new ListViewItem(e.Name) { Tag = e, Group = g, UseItemStyleForSubItems = false, ToolTipText = e.Command };
+                var r = new ListViewItem(NameText.Plain(e.Name)) { Tag = e, Group = g, UseItemStyleForSubItems = false, ToolTipText = NameText.Plain(e.Command) };
                 r.SubItems.Add(Lang.Hebrew ? (e.Kind == "Task" ? "משימה" : "שירות") : e.Kind);
-                r.SubItems.Add(e.Runs);
+                r.SubItems.Add(NameText.Plain(e.Runs));
                 r.SubItems.Add(e.Enabled ? Lang.T("On") : Lang.T("Off")).ForeColor = e.Enabled ? Color.Black : Color.Gray;
                 var c = r.SubItems.Add(Lang.T(e.Why));
                 c.ForeColor = e.Flag == StartupFlag.Danger ? DangerColor : e.Flag == StartupFlag.Ok ? SafeColor : CautionColor;
-                r.SubItems.Add(e.File);
+                r.SubItems.Add(NameText.Plain(e.File));
                 r.SubItems.Add(e.Where).ForeColor = Color.DimGray;
                 if (!e.Enabled) r.ForeColor = Color.Gray;
                 autoList.Items.Add(r);
@@ -106,6 +106,19 @@ namespace CDriveCleaner
             Log("Startup: tasks turned " + (on ? "on" : "off") + ": " + (sel.Count - errs.Count) + " of " + sel.Count + (errs.Count > 0 ? " (" + string.Join("; ", errs) + ")" : ""));
             if (errs.Count > 0) Lang.Box(this, string.Join("\n", errs), "Elixar", MessageBoxButtons.OK, MessageBoxIcon.Information);
             ShowAutostarts(); UpdateAutoButtons();
+        }
+
+        // Task Scheduler / Services: mmc.exe started directly when Elixar runs as administrator (never through a file-type handler
+        // your own registry can change); otherwise through File Explorer with your normal rights, where Windows asks for permission
+        void OpenConsole(string msc)
+        {
+            if (testMode) return;
+            try
+            {
+                if (Sys.IsAdmin()) { using (System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Win.SystemExe("mmc.exe"), Sys.ArgQuote(Win.SystemExe(msc))) { UseShellExecute = false })) { } }
+                else Shell.Open(Win.SystemExe(msc));
+            }
+            catch { try { Shell.Open(Win.SystemExe(msc)); } catch { } }
         }
 
         void ScanAutostarts()

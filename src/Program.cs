@@ -30,15 +30,27 @@ namespace CDriveCleaner
         }
 
         [STAThread]   // must stay right above Main: Windows' windows and dialogs need it
+        // Main is kept tiny: .NET may prepare the classes a method uses while it compiles that method, so a big Main could
+        // make text patterns exist before its first line runs - and the pattern time limit must be set before the first one.
         static int Main(string[] args)
+        {
+            Install.RegexSafetyNet();  // before any text pattern exists: none can run longer than 5 seconds
+            return Run(args);
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static int Run(string[] args)
         {
             SelfImage.Hold();          // first: nobody can rename or replace this Elixar.exe while it runs
             Install.HardenDllSearch();
-            bool scheduled = args.Contains("--auto-clean") || args.Contains("--daily-tidy") || args.Contains("--mail-daily") || args.Contains("--check-space") || args.Contains("--fake-adb") || args.Contains("--policy-clean") || args.Contains("--cure-alerts") || args.Contains("--keep-in-check") || Cli.IsCli(args) || args.Contains("--msi");
+            bool scheduled = args.Contains("--auto-clean") || args.Contains("--daily-tidy") || args.Contains("--mail-daily") || args.Contains("--check-space") || args.Contains("--fake-adb") || args.Contains("--policy-clean") || args.Contains("--cure-alerts") || args.Contains("--keep-in-check") || args.Contains("--backup") || Cli.IsCli(args) || args.Contains("--msi");
+            if (scheduled) Sounds.Quiet = true;   // scheduled runs and automatic cleans make no sound of their own
             if (Win.IsWindows)
             {
                 // a .config, .local or .manifest put next to Elixar.exe could make it load someone else's code
                 var planted = EnvGuard.PlantedFiles(Application.ExecutablePath);
+                // a planted .config can load someone's code before Elixar's first line, and then remove itself: .NET still shows it
+                if (EnvGuard.ForeignManager()) planted.Add("(a .NET AppDomainManager, loaded into Elixar before it started)");
                 if (planted.Count > 0)
                 {
                     if (!scheduled)
@@ -91,7 +103,15 @@ namespace CDriveCleaner
             {
                 Application.EnableVisualStyles();
                 FolderGrowth.RunRules(DateTime.Now, m => Automation.Log(m));
+                foreach (var n in FolderGrowth.RunNotes.Take(3).ToList()) Automation.Notify(n[0], n[1] + " Click to open Elixar.", ToolTipIcon.Info, true);
                 return 0;
+            }
+            if (args.Contains("--backup"))
+            {
+                // the scheduled backup: with your own rights (the task isn't an administrator's), quiet unless the drive is missing
+                Install.HideLauncherWindow();
+                Application.EnableVisualStyles();
+                return Backup.Scheduled(m => Automation.Log(m));
             }
 #if BUSINESS
             if (args.Contains("--cure-alerts"))
@@ -163,6 +183,14 @@ namespace CDriveCleaner
                     catch { }
                     // keep --install / --uninstall when asking for admin rights
                     string pass = ElevationArgs(args);
+                    // looked at again right before asking: a file put there since Elixar started would load with administrator rights
+                    var late = EnvGuard.PlantedFiles(self);
+                    if (late.Count > 0)
+                    {
+                        Lang.Box(null, "Elixar did not ask for administrator rights, because something was just put next to Elixar.exe:\n\n" + string.Join("\n", late) +
+                            "\n\nElixar never uses these, and Windows would obey them. Delete them, or download Elixar again into a new folder.", "Elixar", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return 1;
+                    }
                     Process.Start(new ProcessStartInfo(self, pass) { UseShellExecute = true, Verb = "runas" });
                 }
                 catch (Win32Exception)
@@ -250,7 +278,7 @@ namespace CDriveCleaner
         {
             string text = ex == null ? "Unknown error" : ex.ToString();
             // as administrator, only into Elixar's locked data folder (a file next to a downloaded Elixar.exe could be a link)
-            string logAt = Sys.IsAdmin() || !Win.IsWindows ? Paths.FileIn("cleaner-log.txt") : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "cleaner-log.txt");   // Linux: your private folder
+            string logAt = Sys.IsAdmin() || !Win.IsWindows ? Paths.LogIn("cleaner-log.txt") : Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "cleaner-log.txt");   // Linux: your private folder
             try { File.AppendAllText(logAt, DateTime.Now.ToString("s") + " CRASH " + text + Environment.NewLine); } catch { }
             MessageBox.Show("Something went wrong:\n\n" + (ex == null ? text : ex.Message) + "\n\nDetails were saved to " + logAt + ".",
                 "Elixar", MessageBoxButtons.OK, MessageBoxIcon.Error);

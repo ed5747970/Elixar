@@ -9,6 +9,8 @@
 #   sign-msi        checks the programs inside each MSI are exactly the signed ones, then code-signs the MSIs
 #   sign-manifests  only Elixar's own files: checks every file against the recorded SHA-256, then signs the manifests
 #   publish         checks again and publishes (the only job with a write token)
+#   attest          after a real release: records signed build provenance for each published file (GitHub artifact
+#                   attestations). Anyone can check a download with:  gh attestation verify <file> --repo ed5747970/Elixar
 # Dry run: push a branch named release-dryrun/1.2.62 (or tick "dry run" when running by hand): everything runs and is
 # checked, but nothing is code-signed, the manifests are signed with a throwaway key, and nothing is published. A dry run
 # uses the "dry-run" environment, never "release", so it can't reach the signing secrets kept there.
@@ -120,7 +122,7 @@ jobs:
             New-Item -ItemType Directory -Force $pkg, "$pkg\source" | Out-Null
             Copy-Item $files $pkg
             Copy-Item package\README.txt, "package\Run self-test (safe).bat", guide\UserGuide.html, LICENSE $pkg
-            Copy-Item -Recurse src, guide, tools, package, cure, audit-reports, app.ico, app.manifest, brand.png, build.ps1, README.md, LICENSE, SECURITY.md, ANTIVIRUS.md, update-key.pub.xml "$pkg\source"
+            Copy-Item -Recurse src, guide, tools, package, cure, sounds, audit-reports, app.ico, app.manifest, brand.png, build.ps1, README.md, LICENSE, SECURITY.md, ANTIVIRUS.md, update-key.pub.xml "$pkg\source"
             $exe = Join-Path $pkg "Elixar.exe"
             # the Group Policy / Intune template, made by this build (both editions have Policy manager)
             $p = Start-Process $exe -ArgumentList '--admx', "`"$((Resolve-Path $pkg).Path)\PolicyDefinitions`"" -Wait -PassThru
@@ -337,3 +339,45 @@ jobs:
           if ($env:DRY -eq 'true') { Write-Host "Dry run: everything checked; nothing is published."; exit 0 }
           gh release create "$env:TAG" @up --repo "$env:GITHUB_REPOSITORY" --title "Elixar $env:TAG" --target "$env:SHA" --generate-notes
           if ($LASTEXITCODE -ne 0) { throw "gh couldn't publish the release" }
+
+  attest:
+    # Signed build provenance ("this file was built by this workflow from this commit"), kept by GitHub and checkable by
+    # anyone. Never for a dry run (an attestation is public). Runs only GitHub's own actions, pinned to their commits; it
+    # checks every file against the SHA-256 the package job recorded before attesting it.
+    needs: [package, publish]
+    if: needs.publish.result == 'success' && !((github.event_name == 'workflow_dispatch' && github.event.inputs.dry_run == 'true') || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release-dryrun/')))
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      id-token: write          # to get the short-lived signing certificate (Sigstore)
+      attestations: write      # to store the attestation
+      artifact-metadata: write # to record the files' storage record
+    env:
+      WANT_PRIVATE_ZIP: ${{ needs.package.outputs.private_zip }}
+      WANT_PRIVATE_MANIFEST: ${{ needs.package.outputs.private_manifest }}
+      WANT_BUSINESS_ZIP: ${{ needs.package.outputs.business_zip }}
+      WANT_BUSINESS_MANIFEST: ${{ needs.package.outputs.business_manifest }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2, pinned to its commit
+        with: { name: release-files, path: release }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333   # v8.0.2, pinned to its commit
+        continue-on-error: true
+        with: { name: msi, path: release }
+      - name: Check every file against the SHA-256 the package job recorded
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Sha256Of($f) { (Get-FileHash $f -Algorithm SHA256).Hash.ToLowerInvariant() }
+          $files = @{ "Elixar.zip" = $env:WANT_PRIVATE_ZIP; "elixar-manifest.txt" = $env:WANT_PRIVATE_MANIFEST; "Elixar-Business.zip" = $env:WANT_BUSINESS_ZIP; "elixar-business-manifest.txt" = $env:WANT_BUSINESS_MANIFEST }
+          foreach ($f in $files.Keys) { if (-not $files[$f] -or (Sha256Of "release\$f") -ne $files[$f]) { throw "release\$f was changed after the package job" } }
+          Get-ChildItem release | ForEach-Object { Write-Host "$($_.Name)  $((Sha256Of $_.FullName))" }
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6   # v4.2.2, pinned to its commit
+        with:
+          subject-path: |
+            release/Elixar.zip
+            release/Elixar-Business.zip
+            release/elixar-manifest.txt
+            release/elixar-business-manifest.txt
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6   # v4.2.2, pinned to its commit
+        if: hashFiles('release/*.msi') != ''
+        with:
+          subject-path: release/*.msi

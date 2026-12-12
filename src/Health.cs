@@ -15,7 +15,7 @@ using System.Text.RegularExpressions;
 namespace CDriveCleaner
 {
     public enum HLevel { Ok, Info, Warn, Bad }
-    public enum HAct { None, RepairWindows, UpdateApps, Restart, Drivers, Startup, Memory, PowerBalanced, RestorePoint, SystemProtection, Backup, BitLocker, Defender, Firewall, Uac, DiskHealth, CheckFix, Growing, SystemSpace, Battery }
+    public enum HAct { None, RepairWindows, UpdateApps, Restart, Drivers, Startup, Memory, PowerBalanced, RestorePoint, SystemProtection, Backup, BitLocker, Defender, Firewall, Uac, DiskHealth, CheckFix, Growing, SystemSpace, Battery, SecurityCheck, ElixarBackup, WindowsUpdate, RecallSettings }
 
     public class HFind
     {
@@ -48,8 +48,15 @@ namespace CDriveCleaner
         // space and drives
         public long Free = -1, Total; public int FastFolders, UnusualFolders; public HealthLevel Disk = HealthLevel.Unknown;
         public long SearchIndex = -1;   // Windows Search's index, bytes (-1 unknown)
+        public long PermissionsLog = -1, Recall = -1;   // 2026: Windows' permissions-log bug, Recall snapshots (bytes, -1 unknown)
+        public bool PermissionsFix;
+        public WindowsSupport.Info Windows;   // build and edition, for "no longer gets security updates"
         public BatteryInfo Battery;     // null: no battery (or unknown)
         public int AutostartsBad = -1;  // tasks and services apps added that look like unwanted software (-1 unknown)
+        public bool GrowthCheckStuck;   // the daily growing-folders reading ran out of time 2 days in a row
+        public int HostsBad = -1;       // hosts file lines that send a known site elsewhere or block security updates (-1 unknown)
+        public DateTime? ElixarBackup;  // Elixar's own backup: when it last ran (null: not set up)
+        public bool ElixarBackupOn;
         public List<KeyValuePair<string, int>> BatteryHistory = new List<KeyValuePair<string, int>>();
         // safety net
         public bool RestoreKnown; public DateTime? LastRestore; public bool? FileHistory, OneDriveBackup;
@@ -307,6 +314,24 @@ namespace CDriveCleaner
                     else add(new HFind { Area = "Security", Key = "wu", Level = HLevel.Ok, Title = H("Windows Update is working", "Windows Update עובד"),
                                          Detail = H("Last update installed " + (days == 0 ? "today" : Plural(days, "day", "days") + " ago"), "העדכון האחרון הותקן " + (days == 0 ? "היום" : "לפני " + days + " ימים")) });
                 }
+                var ws = WindowsSupport.Check(f.Windows, now);
+                if (ws != null)
+                {
+                    string when = ws.End.ToString("d MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
+                    if (Lang.Hebrew) try { when = ws.End.ToString("d בMMMM yyyy", new System.Globalization.CultureInfo("he-IL")); } catch { }
+                    string esu = ws.MaybeEsu ? H(" (unless your organization pays for Extended Security Updates)", " (אלא אם הארגון שלכם משלם על עדכוני אבטחה מורחבים)") : "";
+                    string move = ws.Name == "Windows 10"
+                        ? H("Move to Windows 11 if this PC can run it (free, in Windows Update); otherwise keep it off risky sites and keep your apps and browser updated.", "עברו ל-Windows 11 אם המחשב יכול להריץ אותו (בחינם, ב-Windows Update); אחרת הימנעו מאתרים מסוכנים ושמרו את האפליקציות והדפדפן מעודכנים.")
+                        : H("Install the newest Windows 11 version in Windows Update (free).", "התקינו את הגרסה החדשה ביותר של Windows 11 ב-Windows Update (בחינם).");
+                    if (ws.Ended)
+                        add(new HFind { Area = "Security", Key = "winsupport", Level = ws.MaybeEsu ? HLevel.Warn : HLevel.Bad, Penalty = ws.MaybeEsu ? 15 : 30, Act = HAct.WindowsUpdate, Button = "Open Windows Update", CanIgnore = ws.MaybeEsu,
+                                        Title = H(ws.Name + " no longer gets security updates", ws.Name + " כבר לא מקבל עדכוני אבטחה"),
+                                        Detail = H("They ended on " + when + esu + ". New security holes stay open on this PC. ", "הם הסתיימו ב-" + when + esu + ". פרצות אבטחה חדשות נשארות פתוחות במחשב הזה. ") + move });
+                    else
+                        add(new HFind { Area = "Security", Key = "winsupport", Level = HLevel.Info, Penalty = 5, Act = HAct.WindowsUpdate, Button = "Open Windows Update",
+                                        Title = H(ws.Name + "'s security updates end in " + Plural(Math.Max(ws.DaysLeft, 1), "day", "days"), "עדכוני האבטחה של " + ws.Name + " מסתיימים בעוד " + Math.Max(ws.DaysLeft, 1) + " ימים"),
+                                        Detail = H("On " + when + esu + ". ", "ב-" + when + esu + ". ") + move });
+                }
                 if (f.RestartPending)
                     add(new HFind { Area = "Security", Key = "restart", Level = HLevel.Info, Penalty = 5, Act = HAct.Restart, Title = H("Windows is waiting for a restart", "Windows ממתין להפעלה מחדש"),
                                     Detail = H("Updates are installed only after you restart.", "העדכונים מותקנים רק אחרי הפעלה מחדש.") });
@@ -435,6 +460,25 @@ namespace CDriveCleaner
                     add(new HFind { Area = "Space", Key = "fast", Level = HLevel.Info, Penalty = 5, Act = HAct.Growing, Button = "Show me",
                                     Title = H(Plural(f.FastFolders, "folder is growing fast", "folders are growing fast"), f.FastFolders == 1 ? "תיקייה אחת גדלה מהר" : f.FastFolders + " תיקיות גדלות מהר"),
                                     Detail = H("Elixar studied each one (Dashboard > Growing fast).", "Elixar בדק כל אחת (לוח בקרה > גדל מהר).") });
+                if (f.HostsBad > 0)
+                    add(new HFind { Area = "Security", Key = "hosts", Level = HLevel.Warn, Penalty = 15, Act = HAct.SecurityCheck, Button = "Show me",
+                                    Title = H("The hosts file sends sites somewhere else", "קובץ ה-hosts שולח אתרים למקום אחר"),
+                                    Detail = H("A line in it sends a well-known site to another address, or blocks a security program's updates. Unwanted software does this.",
+                                               "שורה בו שולחת אתר מוכר לכתובת אחרת, או חוסמת עדכונים של תוכנת אבטחה. תוכנות לא רצויות עושות את זה.") });
+                if (f.GrowthCheckStuck)
+                    add(new HFind { Area = "Space", Key = "growcheck", Level = HLevel.Info, Penalty = 0, Act = HAct.Growing, Button = "Show me", CanIgnore = true,
+                                    Title = H("The growing-folders check can't finish", "בדיקת התיקיות שגדלות לא מצליחה להסתיים"),
+                                    Detail = H("It ran out of time 2 days in a row, so a folder that fills C: could be missed in that place. The other places are still checked.",
+                                               "נגמר לה הזמן יומיים ברציפות, אז תיקייה שממלאת את C: עלולה להתפספס במקום הזה. שאר המקומות עדיין נבדקים.") });
+                if (PermissionsLogBug.Worth(f.PermissionsLog))
+                    add(new HFind { Area = "Space", Key = "permlog", Level = HLevel.Warn, Penalty = f.PermissionsFix ? 5 : 15, Act = f.PermissionsFix ? HAct.None : HAct.WindowsUpdate, Button = f.PermissionsFix ? "" : "Open Windows Update",
+                                    Title = H("Windows' permissions log takes " + Fs.Fmt(f.PermissionsLog), "יומן ההרשאות של Windows תופס " + Fs.Fmt(f.PermissionsLog)),
+                                    Detail = f.PermissionsFix ? H("A 2026 Windows bug; the fix is installed and Windows shrinks it by itself (within about a month). Don't delete it by hand.", "באג של Windows מ-2026; התיקון מותקן ו-Windows מקטין אותו בעצמו (עד כחודש). אל תמחקו אותו ביד.")
+                                                              : H("A 2026 Windows bug (it's normally a few MB). Install Windows updates: the fix came in June-July 2026. Don't delete it by hand.", "באג של Windows מ-2026 (בדרך כלל כמה MB). התקינו את עדכוני Windows: התיקון הגיע ביוני-יולי 2026. אל תמחקו אותו ביד.") });
+                if (RecallSpace.Worth(f.Recall))
+                    add(new HFind { Area = "Space", Key = "recall", Level = HLevel.Info, Penalty = 0, CanIgnore = true, Tag = "Your decision", Act = HAct.RecallSettings, Button = "Open Recall settings",
+                                    Title = H("Recall's snapshots take " + Fs.Fmt(f.Recall), "התמונות של Recall תופסות " + Fs.Fmt(f.Recall)),
+                                    Detail = H("Windows keeps up to its limit (by default the largest). Choose a smaller limit, or delete snapshots, in Privacy & security > Recall & snapshots.", "Windows שומר עד המגבלה שלו (כברירת מחדל הגדולה ביותר). בחרו מגבלה קטנה יותר, או מחקו תמונות, בפרטיות ואבטחה > Recall ותמונות.") });
                 if (CDriveCleaner.SearchIndex.Worth(f.SearchIndex))
                     add(new HFind { Area = "Space", Key = "searchindex", Level = HLevel.Warn, Penalty = 10, Act = HAct.SystemSpace, Button = "Show me",
                                     Title = H("Windows Search's index takes " + Fs.Fmt(f.SearchIndex), "אינדקס החיפוש של Windows תופס " + Fs.Fmt(f.SearchIndex)),
@@ -476,10 +520,15 @@ namespace CDriveCleaner
                                     Title = days < 0 ? H("No restore point", "אין נקודת שחזור") : H("Last restore point: " + (days == 0 ? "today" : Plural(days, "day", "days") + " ago"), "נקודת השחזור האחרונה: " + (days == 0 ? "היום" : "לפני " + days + " ימים")),
                                     Detail = H("If an update or a driver breaks Windows, a restore point takes it back.", "אם עדכון או דרייבר שוברים את Windows, נקודת שחזור מחזירה אותו לאחור.") });
                 }
-                bool backed = (f.FileHistory ?? false) || (f.OneDriveBackup ?? false);
-                if (f.FileHistory.HasValue || f.OneDriveBackup.HasValue)
+                int bakDays = f.ElixarBackup.HasValue ? Days(now, f.ElixarBackup.Value) : -1;
+                if (f.ElixarBackupOn && (bakDays < 0 || bakDays > 14))
+                    add(new HFind { Area = "Safety net", Key = "elixarbackup", Level = HLevel.Warn, Penalty = 20, CanIgnore = true, Act = HAct.ElixarBackup, Button = "Open Backup",
+                                    Title = bakDays < 0 ? H("Elixar's backup hasn't run yet", "הגיבוי של Elixar עוד לא רץ") : H("Your last backup is " + Plural(bakDays, "day", "days") + " old", "הגיבוי האחרון שלך בן " + bakDays + " ימים"),
+                                    Detail = H("Is the backup drive connected? Plug it in and click Back up now.", "כונן הגיבוי מחובר? חברו אותו ולחצו גבה עכשיו.") });
+                bool backed = (f.FileHistory ?? false) || (f.OneDriveBackup ?? false) || (bakDays >= 0 && bakDays <= 14);
+                if (f.FileHistory.HasValue || f.OneDriveBackup.HasValue || bakDays >= 0)
                     add(new HFind { Area = "Safety net", Key = "backup", Level = backed ? HLevel.Ok : HLevel.Warn, Penalty = backed ? 0 : 35, CanIgnore = !backed, Act = HAct.Backup, Button = backed ? "" : "Set up backup...",
-                                    Title = backed ? H("Your files are backed up (" + ((f.OneDriveBackup ?? false) ? "OneDrive" : "File History") + ")", "הקבצים שלך מגובים (" + ((f.OneDriveBackup ?? false) ? "OneDrive" : "היסטוריית קבצים") + ")")
+                                    Title = backed ? H("Your files are backed up (" + ((f.OneDriveBackup ?? false) ? "OneDrive" : (f.FileHistory ?? false) ? "File History" : "Elixar Backup") + ")", "הקבצים שלך מגובים (" + ((f.OneDriveBackup ?? false) ? "OneDrive" : (f.FileHistory ?? false) ? "היסטוריית קבצים" : "הגיבוי של Elixar") + ")")
                                                    : H("No backup of your files found", "לא נמצא גיבוי של הקבצים שלך"),
                                     Detail = backed ? H("Documents and Desktop are kept somewhere else too.", "המסמכים ושולחן העבודה נשמרים גם במקום אחר.")
                                                     : H("Neither File History nor OneDrive backup is on. A failing drive or ransomware would take your documents. Use another backup program? Click Ignore.", "לא היסטוריית קבצים ולא גיבוי OneDrive פועלים. כונן כושל או כופרה ייקחו את המסמכים שלך. משתמש בתוכנת גיבוי אחרת? לחץ התעלם.") });
@@ -516,7 +565,8 @@ namespace CDriveCleaner
         public static string AppName(string exe)
         {
             string s; if (Known.TryGetValue(exe ?? "", out s)) return s;
-            s = Path.GetFileNameWithoutExtension(exe ?? "");
+            try { s = Path.GetFileNameWithoutExtension(exe ?? ""); }
+            catch { s = (exe ?? "").Substring((exe ?? "").LastIndexOfAny(new[] { '\\', '/' }) + 1); }   // a name that can't be a path: shown as it is
             return s.Length > 0 ? char.ToUpperInvariant(s[0]) + s.Substring(1) : exe;
         }
 
@@ -550,9 +600,12 @@ namespace CDriveCleaner
             Action<string> say = s => { if (status != null) status(s); };
             try { f.Free = Sys.Free(); f.Total = Sys.Total(); } catch { }
             try { f.SearchIndex = CDriveCleaner.SearchIndex.Size(); } catch { }
+            try { f.PermissionsLog = PermissionsLogBug.Size(); f.PermissionsFix = PermissionsLogBug.FixInstalled(); } catch { }
+            try { f.Recall = RecallSpace.Size(); } catch { }
             try { f.Battery = CDriveCleaner.Battery.Read(); f.BatteryHistory = CDriveCleaner.Battery.History(); } catch { }
             try { f.AutostartsBad = Autostarts.Suspicious(Autostarts.Read(true, true)); } catch { }
             if (!Win.IsWindows) return f;
+            try { f.Windows = WindowsSupport.Read(); } catch { }
 
             say("Reading Windows Security, updates and error records...");
             try { Parse(ScriptOverride != null ? ScriptOverride() : Sys.RunPowerShell(Script, 120000), f); } catch { }
@@ -596,6 +649,9 @@ namespace CDriveCleaner
             say("Checking the drives and backups...");
             try { f.Disk = DiskHealth.Read().Worst; } catch { }
             try { var cur = FolderGrowth.Current(); f.FastFolders = cur.Count; f.UnusualFolders = cur.Count(x => x.Item2 == GrowKind.Unusual); } catch { }
+            try { f.GrowthCheckStuck = FolderGrowth.Problem(DateTime.Now) != null; } catch { }
+            try { int n; string p; var h = NetCheck.ReadHosts(out n, out p); f.HostsBad = h.Count; } catch { }
+            try { f.ElixarBackupOn = Backup.Configured && Policy.Allowed("backup"); f.ElixarBackup = Backup.Last; } catch { }
             f.FileHistory = FileHistoryOn();
             f.OneDriveBackup = OneDriveBacksUp();
 
@@ -682,6 +738,8 @@ namespace CDriveCleaner
             { HAct.SystemProtection, new[] { "SystemPropertiesProtection.exe", "" } },
             { HAct.Memory, new[] { "taskmgr.exe", "" } },
             { HAct.Restart, new[] { "ms-settings:windowsupdate", "" } },
+            { HAct.WindowsUpdate, new[] { "ms-settings:windowsupdate", "" } },
+            { HAct.RecallSettings, new[] { "ms-settings:privacy", "" } },   // no published link to the Recall page itself
         };
         public static string Open(HAct a)
         {
@@ -691,7 +749,9 @@ namespace CDriveCleaner
             try
             {
                 if (p[0].EndsWith(".exe")) Process.Start(new ProcessStartInfo(Win.SystemExe(p[0]), p[1]) { UseShellExecute = false });
-                else Process.Start(new ProcessStartInfo(p[0]) { UseShellExecute = true });
+                // a link like ms-settings: is opened by File Explorer with your normal rights: Windows looks up what opens it in
+                // your own registry, which any program you run can change, and Elixar runs as administrator
+                else Shell.Open(p[0]);
                 return null;
             }
             catch (Exception ex) { return ex.Message; }
