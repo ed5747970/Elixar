@@ -305,10 +305,24 @@ namespace CDriveCleaner
                           : "I can only answer questions about Elixar and how to use it. Try, for example: \"How do I free up space on C:?\"";
         }
 
-        public static string[] Suggestions(bool hebrew)
+        // the questions people ask most, shown when the chat opens (each one is exactly a written answer's own question)
+        public static readonly string[] StarterIds = { "free-space", "space-map", "safe", "undo", "startup", "privacy" };
+
+        // every written answer, by topic: the "Questions" menu
+        public static readonly string[][] Topics = {
+            new[] { "Free up space", "פינוי מקום", "free-space", "space-map", "safe", "windows-old", "duplicates", "ai-models" },
+            new[] { "Undo and safety", "ביטול ובטיחות", "undo", "restore-point", "logs", "security", "privacy", "verify", "antivirus", "smartscreen" },
+            new[] { "Apps and startup", "אפליקציות והפעלה", "uninstall", "builtin-apps", "app-updates", "startup" },
+            new[] { "Automation, phone and email", "אוטומציה, טלפון ומייל", "automation", "health", "phone", "email" },
+            new[] { "Settings and updates", "הגדרות ועדכונים", "language", "updates", "pin", "keyboard", "install" },
+            new[] { "About Elixar", "על Elixar", "what", "editions", "policy", "ai-chat" } };
+
+        public static string[] Suggestions(bool hebrew) { return StarterIds.Select(id => QuestionOf(id, hebrew)).Where(q => q != null).ToArray(); }
+
+        public static string QuestionOf(string id, bool hebrew)
         {
-            return hebrew ? new[] { "איך מפנים מקום בכונן C?", "מה בטוח לנקות?", "איך מחזירים קבצים שנמחקו?", "האם Elixar שולח מידע?" }
-                          : new[] { "How do I free up space on C:?", "What is safe to clean?", "How do I get deleted files back?", "Does Elixar send my data anywhere?" };
+            var e = Entries.FirstOrDefault(x => x.Id == id && !x.FromGuide);
+            return e == null ? null : hebrew && e.QHe.Length > 0 ? e.QHe : e.Q;
         }
 
         // ---------- the user guide's sections ----------

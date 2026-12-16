@@ -61,7 +61,8 @@ NEW IN 1.2.85
 - Potionseller chat (footer link, Guide menu or Shift+F1): ask about
   Elixar in your own words, in English or Hebrew. Answers come from
   Elixar's own guide, built in: nothing is sent anywhere. Questions
-  that aren't about Elixar are politely refused.
+  that aren't about Elixar are politely refused. Six common questions
+  are one click away, and "Questions" lists all 31 answers by topic.
 - Optional: smarter answers from your own local AI (Ollama on this PC,
   127.0.0.1 only), off until you tick it and confirm. An AI answer is
   plain text, marked as AI, shown with the guide's own answer, and not

@@ -60,14 +60,22 @@ namespace CDriveCleaner
                 b.Click += (o, e) => AskNow(q);
                 suggest.Controls.Add(b);
             }
+            var more = new LinkLabel { Text = H("More questions...", "עוד שאלות..."), AutoSize = true, Margin = new Padding(Sc(4), Sc(8), Sc(4), 0) };
+            more.LinkClicked += (o, e) => ShowQuestions(more);
+            suggest.Controls.Add(more);
 
-            var inputRow = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = Sc(40), ColumnCount = 2, Padding = new Padding(Sc(10), Sc(4), Sc(10), Sc(4)) };
+            var inputRow = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = Sc(40), ColumnCount = 3, Padding = new Padding(Sc(10), Sc(4), Sc(10), Sc(4)) };
             inputRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             inputRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            inputRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             input = new TextBox { Dock = DockStyle.Fill, MaxLength = HelpKb.MaxQuestion, Font = new Font("Segoe UI", 10f) };
+            // a grey hint inside the empty box (Windows' own cue text): what to type
+            input.HandleCreated += (o, e) => { if (Win.IsWindows) try { SendMessage(input.Handle, 0x1501 /*EM_SETCUEBANNER*/, (IntPtr)1, InputHint); } catch { } };
             btnAsk = new Button { Text = "Ask", AutoSize = true, Margin = new Padding(Sc(6), 0, 0, 0) };
             btnAsk.Click += (o, e) => AskNow(input.Text);
-            inputRow.Controls.Add(input, 0, 0); inputRow.Controls.Add(btnAsk, 1, 0);
+            var btnQuestions = new Button { Text = H("Questions \u25be", "שאלות \u25be"), AutoSize = true, Margin = new Padding(Sc(6), 0, 0, 0) };
+            btnQuestions.Click += (o, e) => ShowQuestions(btnQuestions);
+            inputRow.Controls.Add(input, 0, 0); inputRow.Controls.Add(btnQuestions, 1, 0); inputRow.Controls.Add(btnAsk, 2, 0);
             AcceptButton = btnAsk;
 
             var aiRow = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true,
@@ -192,6 +200,31 @@ namespace CDriveCleaner
 
         static string Title(HelpEntry e) { return He && e.QHe.Length > 0 ? e.QHe : e.Q; }
 
+        // every written answer's question, by topic; picking one asks it
+        public ContextMenuStrip QuestionsMenu()
+        {
+            var m = new ContextMenuStrip { RightToLeft = He ? RightToLeft.Yes : RightToLeft.No };
+            foreach (var t in HelpKb.Topics)
+            {
+                var top = new ToolStripMenuItem(He ? t[1] : t[0]);
+                foreach (var id in t.Skip(2))
+                {
+                    string q = HelpKb.QuestionOf(id, He);
+                    if (q == null) continue;
+                    top.DropDownItems.Add(q, null, (o, e) => AskNow(q));
+                }
+                if (top.DropDownItems.Count > 0) m.Items.Add(top);
+            }
+            return m;
+        }
+
+        void ShowQuestions(Control under)
+        {
+            var m = QuestionsMenu();
+            m.Closed += (o, e) => BeginInvoke((Action)(() => m.Dispose()));
+            m.Show(under, new Point(0, -m.PreferredSize.Height));
+        }
+
         // the buttons under an answer: only from Elixar's own written answers
         void ShowActions(HelpReply r)
         {
@@ -261,6 +294,9 @@ namespace CDriveCleaner
         }
 
         public string Conversation { get { return talk.Text; } }
+
+        public static string InputHint { get { return H("Ask about Elixar, e.g. \"How do I free up space on C:?\"", "שאלו על Elixar, למשל: \"איך מפנים מקום בכונן C?\""); } }
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
 
         public void PostForTest(Action a) { Post(a); }
         void Post(Action a)

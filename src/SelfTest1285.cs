@@ -280,6 +280,51 @@ namespace CDriveCleaner
                 return null;
             });
 
+            Run(check, "Potionseller's default questions: six to start with and a Questions menu with every written answer by topic, each one answered by its own answer in English and Hebrew", () =>
+            {
+                var curated = HelpKb.Entries.Where(e => !e.FromGuide).Select(e => e.Id).ToList();
+                var inTopics = HelpKb.Topics.SelectMany(t => t.Skip(2)).ToList();
+                if (inTopics.Count != inTopics.Distinct().Count()) return "a question in two topics";
+                var missing = curated.Except(inTopics).ToList(); if (missing.Count > 0) return "not in the menu: " + string.Join(",", missing);
+                var unknown = inTopics.Except(curated).Concat(HelpKb.StarterIds.Except(curated)).ToList(); if (unknown.Count > 0) return "unknown: " + string.Join(",", unknown);
+                if (HelpKb.Topics.Any(t => t[0].Length == 0 || t[1].Length == 0 || !t[1].Any(c => c >= '\u05d0' && c <= '\u05ea'))) return "a topic name";
+                foreach (bool he in new[] { false, true })
+                {
+                    if (HelpKb.Suggestions(he).Length != 6) return "starters " + HelpKb.Suggestions(he).Length;
+                    foreach (var id in inTopics)
+                    {
+                        string q = HelpKb.QuestionOf(id, he);
+                        var r = HelpKb.Answer(q, he);
+                        if (!r.Found || r.Entry == null || r.Entry.Id != id) return (he ? "he " : "en ") + id + " -> " + (r.Entry == null ? "nothing" : r.Entry.Id);
+                    }
+                }
+                var keepM = HelpChatForm.ModelsForTest; HelpChatForm.ModelsForTest = () => new List<string>();
+                try
+                {
+                    using (var f = new HelpChatForm(new System.Drawing.Font("Arial", 9), null, p => { }))
+                    {
+                        f.Show(); PumpUntil(() => f.Conversation.Length > 0, 10000);
+                        var chips = All(f).OfType<Button>().Where(b => HelpKb.Suggestions(false).Contains(b.Text)).ToList();
+                        if (chips.Count != 6) return "chips " + chips.Count;
+                        if (!All(f).OfType<Button>().Any(b => b.Text.StartsWith("Questions"))) return "no Questions button";
+                        if (!All(f).OfType<LinkLabel>().Any(l => l.Text.StartsWith("More questions"))) return "no More questions link";
+                        using (var m = f.QuestionsMenu())
+                        {
+                            if (m.Items.Count != HelpKb.Topics.Length) return "menu topics " + m.Items.Count;
+                            int n = m.Items.Cast<ToolStripMenuItem>().Sum(t => t.DropDownItems.Count);
+                            if (n != inTopics.Count) return "menu questions " + n;
+                            var startup = m.Items.Cast<ToolStripMenuItem>().SelectMany(t => t.DropDownItems.Cast<ToolStripItem>()).First(i => i.Text == HelpKb.QuestionOf("startup", false));
+                            startup.PerformClick(); Pump(100);
+                            if (!f.Conversation.Contains("Tools > Startup") && !f.Conversation.Contains("Startup")) return "picking a question didn't ask it";
+                        }
+                        chips = All(f).OfType<Button>().Where(b => HelpKb.Suggestions(false).Contains(b.Text)).ToList();
+                        if (!All(f).OfType<Button>().Any(b => b.Text.StartsWith("Questions") && b.Visible)) return "the Questions button went away";
+                    }
+                }
+                finally { HelpChatForm.ModelsForTest = keepM; }
+                return null;
+            });
+
             Run(check, "Potionseller chat window: off-topic questions never reach the AI, an AI answer adds no buttons or links (only Elixar's own answers do), and Open goes to real pages only", () =>
             {
                 int aiCalls = 0; string pageAsked = null;
