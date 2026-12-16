@@ -243,6 +243,10 @@ namespace CDriveCleaner
                 foreach (var t in bad) if (HelpAi.NotInGuide(t) == null) return "missed: " + t;
                 // Elixar's own written answers and the guide's sections never trip it
                 foreach (var e in HelpKb.Entries) { var x = HelpAi.NotInGuide(e.A + "\n" + e.AHe); if (x != null) return "its own answer " + e.Id + ": " + x; }
+                // the guide's words go to the model in the answer's language
+                var undo = HelpKb.Entries.First(e => e.Id == "undo");
+                string pe = HelpAi.SystemPrompt(false, new[] { undo }), ph = HelpAi.SystemPrompt(true, new[] { undo });
+                if (!pe.Contains(undo.A.Substring(0, 40)) || !ph.Contains(undo.AHe.Substring(0, 20)) || ph.Contains(undo.A.Substring(0, 40))) return "context language";
                 // through Ask: not shown, with a reason
                 var keepP = HelpAi.PostForTest;
                 try
@@ -255,6 +259,24 @@ namespace CDriveCleaner
                     if (!r.Ok) return "a fine answer: " + r.Error;
                 }
                 finally { HelpAi.PostForTest = keepP; }
+                return null;
+            });
+
+            Run(check, "Potionseller chat: a result that arrives just as the window closes is dropped, not run on the closed window", () =>
+            {
+                var keepM = HelpChatForm.ModelsForTest; HelpChatForm.ModelsForTest = () => new List<string>();
+                bool ran = false, ranOpen = false;
+                try
+                {
+                    var f = new HelpChatForm(new System.Drawing.Font("Arial", 9), null, p => { });
+                    f.Show(); Pump(200);
+                    f.PostForTest(() => ranOpen = true); Pump(100);
+                    if (!ranOpen) return "a result on an open window didn't run";
+                    f.PostForTest(() => ran = true);
+                    f.Close(); f.Dispose(); Pump(200);
+                    if (ran) return "ran on the closed window";
+                }
+                finally { HelpChatForm.ModelsForTest = keepM; }
                 return null;
             });
 

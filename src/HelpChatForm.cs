@@ -262,9 +262,11 @@ namespace CDriveCleaner
 
         public string Conversation { get { return talk.Text; } }
 
+        public void PostForTest(Action a) { Post(a); }
         void Post(Action a)
         {
-            try { if (!IsDisposed && IsHandleCreated) BeginInvoke(a); } catch (InvalidOperationException) { }
+            // checked again when it runs: the window may have closed in between
+            try { if (!IsDisposed && IsHandleCreated) BeginInvoke((Action)(() => { if (!IsDisposed && !Disposing) a(); })); } catch (InvalidOperationException) { }
         }
     }
 }

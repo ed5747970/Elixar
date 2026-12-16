@@ -77,8 +77,9 @@ namespace CDriveCleaner
             foreach (var e in context)
             {
                 if (e == null || n >= 4) break;
-                string a = e.A.Length > 1500 ? e.A.Substring(0, 1500) : e.A;
-                sb.Append("- ").Append(e.Q).Append(": ").Append(a).Append("\n");
+                string q = hebrew && e.QHe.Length > 0 ? e.QHe : e.Q, a = hebrew && e.AHe.Length > 0 ? e.AHe : e.A;   // the guide's words in the answer's language
+                if (a.Length > 1500) a = a.Substring(0, 1500);
+                sb.Append("- ").Append(q).Append(": ").Append(a).Append("\n");
                 n++;
             }
             if (n == 0) sb.Append("(nothing in the guide matches this question)\n");
@@ -180,7 +181,7 @@ namespace CDriveCleaner
                 if (sb.Length >= MaxAnswer) { sb.Append(" ..."); break; }
                 if (ch == '\n' || ch == '\t') { sb.Append(ch == '\t' ? ' ' : '\n'); continue; }
                 if (ch == '\r' || char.IsControl(ch)) continue;
-                if (ch >= '‪' && ch <= '‮' || ch >= '⁦' && ch <= '⁩' || ch == '‎' || ch == '‏') continue;
+                if (ch >= '\u202a' && ch <= '\u202e' || ch >= '\u2066' && ch <= '\u2069' || ch == '\u200e' || ch == '\u200f') continue;   // direction marks: never shown
                 sb.Append(ch);
             }
             return Regex.Replace(sb.ToString(), @"\n{3,}", "\n\n").Trim();

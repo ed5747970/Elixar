@@ -66,7 +66,7 @@ namespace CDriveCleaner
                             t = WebUtility.HtmlDecode(t);
                         }
                         catch { t = ""; }
-                        guidePlain = HelpAi.Squash(t);
+                        try { guidePlain = HelpAi.Squash(t); } catch { guidePlain = ""; }   // then every command or address counts as not in the guide
                     }
                     return guidePlain;
                 }
