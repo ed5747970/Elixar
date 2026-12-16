@@ -1,4 +1,4 @@
-ELIXAR  (version 1.2.84)
+ELIXAR  (version 1.2.85)
 The cure for a cluttered PC
 Made by Elisar
 =======================
@@ -56,6 +56,19 @@ NEW IN 1.2.66
   rebuild when it is far too big (over 4 GB).
 - Tools > Old accounts: accounts nobody signed in to for 6 months on a
   shared PC. Nothing ticked, asks twice, Windows' own profile removal.
+
+NEW IN 1.2.85
+- Potionseller chat (footer link, Guide menu or Shift+F1): ask about
+  Elixar in your own words, in English or Hebrew. Answers come from
+  Elixar's own guide, built in: nothing is sent anywhere. Questions
+  that aren't about Elixar are politely refused.
+- Optional: smarter answers from your own local AI (Ollama on this PC,
+  127.0.0.1 only), off until you tick it and confirm. An AI answer is
+  plain text, marked as AI, shown with the guide's own answer, and not
+  shown at all if it suggests a command or web address the guide
+  doesn't have.
+- New policy rule "Potionseller's local AI" (Golden image and Locked
+  down turn it off: then nothing connects).
 
 NEW IN 1.2.84
 - Folders Elixar makes as administrator are made while every folder
@@ -172,7 +185,7 @@ NEW IN 1.2.73
   letters are shown as [?]; a crafted startup or menu entry can't hide
   the others; the scheduled clean's log and the sites you stay signed in
   to are readable by administrators only.
-- The full list is in the User Guide's version history (1.2.66 to 1.2.84).
+- The full list is in the User Guide's version history (1.2.66 to 1.2.85).
 
 NEW IN 1.2.65
 - PC health: Ignore now sticks for an app whose name has a symbol in it
