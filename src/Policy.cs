@@ -79,6 +79,7 @@ namespace CDriveCleaner
             R("wipe", "What Elixar may change", "Secure wipe", "Tools > Secure wipe: wipe free space and shred files (can't be undone).", "allow", Allow),
             R("email", "What Elixar may change", "Email", "Connect an email account, reports and Gmail cleaning.", "allow", Allow),
             R("updates.check", "What Elixar may change", "Check for Elixar updates", "Once a week and when you ask, from GitHub (api.github.com). Not allowed: Elixar never connects for updates; IT updates it.", "allow", Allow),
+            R("ai.local", "What Elixar may change", "Potionseller's local AI", "Potionseller chat may ask an AI that runs on this PC (Ollama, 127.0.0.1 only; nothing leaves the PC). Not allowed: answers come only from Elixar's own guide.", "allow", Allow),
             R("eventlog", "Access", "Write changes to the Windows Event Log", "Event Viewer > Applications and Services Logs > Elixar, readable by administrators and Event Log Readers, so security tools can collect it.", "on",
               "on", "On", "off", "Off"),
             R("pin.open", "Access", "PIN or password to open Elixar", "Required: Elixar asks for one to be set and it can't be turned off.", "choice",
@@ -114,11 +115,11 @@ namespace CDriveCleaner
                     s("clean.restore", "always"); s("undo.days", "7"); s("bin.days", "30"); s("low.clean", "on"); break;
                 case "Golden image (IT)":
                     foreach (var t in Tweaks.All) s(Tweaks.PolicyKey(t), "on");
-                    s("updates.check", "block");
+                    s("updates.check", "block"); s("ai.local", "block");
                     s("clean.restore", "never"); s("undo.days", "7"); s("bin.days", "off"); s("low.clean", "off"); s("phone", "block"); s("email", "block"); s("pin.policy", "on"); break;
                 case "Locked down (shared PC)":
                     s("clean.level", "safe"); s("clean.restore", "always"); s("apps.remove", "block"); s("startup.change", "block"); s("drivers.remove", "block");
-                    s("sysprep", "block"); s("phone", "block"); s("pin.open", "required"); s("pin.policy", "on"); break;
+                    s("sysprep", "block"); s("phone", "block"); s("ai.local", "block"); s("pin.open", "required"); s("pin.policy", "on"); break;
             }
             return p;
         }

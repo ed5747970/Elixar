@@ -485,11 +485,24 @@ namespace CDriveCleaner
         public void OpenPotionseller()
         {
             if (potionseller != null && !potionseller.IsDisposed) { potionseller.Activate(); return; }
-            potionseller = new HelpChatForm(Font, Icon, GoToPage);
-            potionseller.Shown += (o, e) => { Theme.Apply(potionseller); Lang.Apply(potionseller); };
-            potionseller.FormClosed += (o, e) => { potionseller = null; };
-            potionseller.Show(this);
+            var f = new HelpChatForm(Font, Icon, GoToPage);
+            potionseller = f;
+            f.Shown += (o, e) => { Theme.Apply(f); Lang.Apply(f); };
+            f.FormClosed += (o, e) => { if (potionseller == f) potionseller = null; };
+            f.Show(this);
+            if (!chatFollows) { chatFollows = true; VisibleChanged += (o, e) => { if (!Visible) ClosePotionseller(); }; }
         }
+        bool chatFollows;
+
+        // Elixar went to the icon next to the clock (opening it again asks for the PIN when one is set): the chat goes with it,
+        // so nobody at the PC reads or carries on the conversation in the meantime
+        public void ClosePotionseller()
+        {
+            var f = potionseller;
+            if (f != null && !f.IsDisposed) try { f.Close(); } catch { }
+            potionseller = null;
+        }
+        public HelpChatForm PotionsellerForTest { get { return potionseller; } }
 
         // opens one of the top pages by its name (Potionseller's "Open ..." buttons); a page this PC doesn't show: nothing
         public void GoToPage(string page)
@@ -508,6 +521,7 @@ namespace CDriveCleaner
                 case "logs": p = pageLogs; break;
                 case "policy": p = pagePolicy; break;
             }
+            if (!Visible) return;   // hidden next to the clock: only the tray icon (with the PIN) brings Elixar back
             if (p != null && tabs.TabPages.Contains(p)) { tabs.SelectedTab = p; Activate(); }
         }
 

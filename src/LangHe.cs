@@ -2422,6 +2422,9 @@ namespace CDriveCleaner
             d["Want smarter answers? Install Ollama with a model, then open this chat again."] = "רוצים תשובות חכמות יותר? התקינו Ollama עם מודל ופתחו שוב את הצ'אט.";
             d["Only this PC (127.0.0.1); AI answers can be wrong."] = "רק המחשב הזה (127.0.0.1); תשובות AI יכולות לטעות.";
             d["Potionseller will send your questions, with the matching parts of Elixar's guide, to the Ollama program on this PC (127.0.0.1).\n\nNothing leaves this PC. AI answers can be wrong, so the guide's own answer is shown with them.\n\nTurn it on?"] = "ה-Potionseller ישלח את השאלות שלכם, עם החלקים המתאימים מהמדריך של Elixar, לתוכנת Ollama במחשב הזה (127.0.0.1).\n\nשום דבר לא יוצא מהמחשב. תשובות AI יכולות לטעות, ולכן התשובה מהמדריך מוצגת איתן.\n\nלהפעיל?";
+            d["Potionseller's local AI"] = "ה-AI המקומי של Potionseller";
+            d["Potionseller chat may ask an AI that runs on this PC (Ollama, 127.0.0.1 only; nothing leaves the PC). Not allowed: answers come only from Elixar's own guide."] = "צ'אט Potionseller יכול לשאול AI שרץ במחשב הזה (Ollama, רק 127.0.0.1; שום דבר לא יוצא מהמחשב). לא מותר: התשובות מגיעות רק מהמדריך של Elixar.";
+            d["The local AI is turned off by the policy; answers come from Elixar's guide."] = "ה-AI המקומי כבוי לפי המדיניות; התשובות מגיעות מהמדריך של Elixar.";
             // texts with numbers in them
             Pat(@"\.\.\.and (\d+) more", m => "...ועוד " + m.Groups[1].Value);
             Pat(@"(.+), and it can (.+)\. Remove it unless you added it yourself\.", m => T(m.Groups[1].Value) + ", והוא יכול " + T(char.ToUpperInvariant(m.Groups[2].Value[0]) + m.Groups[2].Value.Substring(1)) + ". הסירו אותו אלא אם הוספתם אותו בעצמכם.");

@@ -682,8 +682,8 @@ namespace CDriveCleaner
                 Tuple.Create("policy item rule", "name", (Action<string>)(x => ItemRule.Parse(x))),
                 Tuple.Create("policy file", "kv", (Action<string>)(x => Policy.Import(x))),   // a .elixarpolicy someone hands to Elixar
                 // Potionseller chat: what someone types, what Ollama answers, the guide's own HTML
-                Tuple.Create("Potionseller question", "name", (Action<string>)(x => { HelpKb.Answer(x, false); HelpKb.Answer(x, true); })),
-                Tuple.Create("Potionseller: Ollama answer", "netjson", (Action<string>)(x => { HelpAi.ParseChat(x); HelpAi.ParseModels(x); })),
+                Tuple.Create("Potionseller question", "name", (Action<string>)(x => { HelpKb.Answer(x, false); HelpKb.Answer(x, true); HelpAi.NotInGuide(x); })),
+                Tuple.Create("Potionseller: Ollama answer", "netjson", (Action<string>)(x => { HelpAi.ParseChat(x); HelpAi.ParseModels(x); HelpAi.NotInGuide(x); })),
                 Tuple.Create("Potionseller: guide sections", "xml", (Action<string>)(x => HelpKb.GuideSections(x))),
                 Tuple.Create("Linux Docker", "tool", (Action<string>)(x => LxSystem.ParseDf(x))),
                 Tuple.Create("e-mail sign-in request", "http", (Action<string>)(x => GoogleAuth.ParseQuery(x))),

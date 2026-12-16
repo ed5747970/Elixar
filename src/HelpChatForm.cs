@@ -38,8 +38,8 @@ namespace CDriveCleaner
 
             var head = new Panel { Dock = DockStyle.Top, Height = Sc(56), Padding = new Padding(Sc(12), Sc(8), Sc(12), 0) };
             head.Controls.Add(new Label { Dock = DockStyle.Top, AutoSize = false, Height = Sc(20), ForeColor = Color.FromArgb(70, 52, 120), Font = new Font("Segoe UI", 9f),
-                                          Text = H("Answers about Elixar, from Elixar's own guide. Nothing is sent anywhere.",
-                                                   "תשובות על Elixar, מהמדריך של Elixar עצמו. שום דבר לא נשלח לשום מקום.") });
+                                          Text = H("Answers about Elixar, from Elixar's own guide. Nothing leaves this PC.",
+                                                   "תשובות על Elixar, מהמדריך של Elixar עצמו. שום דבר לא יוצא מהמחשב הזה.") });
             head.Controls.Add(new Label { Dock = DockStyle.Top, AutoSize = false, Height = Sc(26), Text = "Potionseller",
                                           Font = new Font("Segoe UI Semibold", 13f), ForeColor = Color.FromArgb(91, 76, 196) });
             talk = new RichTextBox { Dock = DockStyle.Fill, ReadOnly = true, DetectUrls = false, BorderStyle = BorderStyle.None,
@@ -74,7 +74,7 @@ namespace CDriveCleaner
                                               Padding = new Padding(Sc(10), 0, Sc(10), Sc(6)) };
             aiBox = new CheckBox { Text = "Answer with my local AI (Ollama)", AutoSize = true, Visible = false, Margin = new Padding(Sc(2), Sc(6), Sc(4), 0) };
             aiModel = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = Sc(190), Visible = false };
-            aiNote = new Label { AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(Sc(2), Sc(8), 0, 0),
+            aiNote = new Label { Name = "aiNote", AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(Sc(2), Sc(8), 0, 0),
                                  Text = "Checking for Ollama on this PC..." };
             aiRow.Controls.AddRange(new Control[] { aiBox, aiModel, aiNote });
             aiBox.CheckedChanged += (o, e) => OnAiBox();
@@ -104,6 +104,8 @@ namespace CDriveCleaner
 
         void ProbeOllama()
         {
+            // the policy (Policy manager, or the organization's) can turn the local AI off: then no connection at all, not even the check
+            if (!Policy.Allowed("ai.local")) { aiNote.Text = Lang.T("The local AI is turned off by the policy; answers come from Elixar's guide."); return; }
             Task.Factory.StartNew(() => ModelsForTest != null ? ModelsForTest() : HelpAi.Models(1500)).ContinueWith(t => Post(() =>
             {
                 var models = t.IsFaulted || t.Result == null ? new List<string>() : t.Result;
@@ -132,7 +134,7 @@ namespace CDriveCleaner
             Settings.Set("PotionsellerAi", "1");
         }
 
-        public bool AiOn { get { return aiReady && aiBox.Checked && aiModel.SelectedItem != null; } }
+        public bool AiOn { get { return aiReady && aiBox.Checked && aiModel.SelectedItem != null && Policy.Allowed("ai.local"); } }
 
         // ---------- asking ----------
 

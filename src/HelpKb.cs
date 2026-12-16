@@ -47,6 +47,32 @@ namespace CDriveCleaner
             }
         }
 
+        // the whole guide as plain text (lower case, one space between words): what the local AI's commands and links are checked against
+        static string guidePlain;
+        public static string GuidePlain
+        {
+            get
+            {
+                lock (gate)
+                {
+                    if (guidePlain == null)
+                    {
+                        string t = "";
+                        try
+                        {
+                            string h = Guide.Html();
+                            if (h.Length > 4 << 20) h = h.Substring(0, 4 << 20);
+                            t = Regex.Replace(h, @"<[^>]{0,2000}>", " ", RegexOptions.None, TimeSpan.FromSeconds(2));
+                            t = WebUtility.HtmlDecode(t);
+                        }
+                        catch { t = ""; }
+                        guidePlain = HelpAi.Squash(t);
+                    }
+                    return guidePlain;
+                }
+            }
+        }
+
         // what someone typed, made safe to show and to match: no control characters, at most MaxQuestion characters
         public static string Clean(string q)
         {

@@ -105,6 +105,12 @@ namespace CDriveCleaner
                 string reply = PostForTest != null ? PostForTest("/api/chat", json) : Http("POST", "/api/chat", json, timeoutMs);
                 string text = ParseChat(reply);
                 if (text == null) { r.Error = hebrew ? "התשובה מ-Ollama לא ניתנת לקריאה." : "Ollama's answer couldn't be read."; return r; }
+                if (text.Length > 0 && NotInGuide(text) != null)
+                {
+                    r.Error = hebrew ? "ה-AI המקומי הציע פקודה או כתובת אינטרנט שאינן במדריך של Elixar, ולכן התשובה שלו לא מוצגת."
+                                     : "The local AI suggested a command or a web address that isn't in Elixar's guide, so its answer isn't shown.";
+                    return r;
+                }
                 r.Text = text; r.Ok = text.Length > 0;
                 if (!r.Ok) r.Error = hebrew ? "Ollama לא ענה." : "Ollama gave no answer.";
             }
@@ -112,6 +118,41 @@ namespace CDriveCleaner
             catch (Exception e) { r.Error = (hebrew ? "Ollama לא זמין: " : "Ollama isn't available: ") + e.Message; }
             return r;
         }
+
+        // Something else could be listening on Ollama's port, or a model could make things up: an answer that tells you to run a
+        // command or visit a web address the guide itself doesn't have is not shown at all (the guide's own answer still is).
+        // Returns what was found, or null when the answer is fine.
+        static readonly Regex Risky = new Regex(
+            // web addresses and network paths: always checked
+            @"(?<x>(?:https?://|www\.|ftp://|\\\\[A-Za-z0-9])\S*)|" +
+            // commands that only ever do one thing: always checked
+            @"(?<x>\b(?:reg(?:\.exe)?\s+(?:add|delete|import|load)|net\s+(?:user|stop|localgroup)|sc(?:\.exe)?\s+(?:stop|delete|config)|format\s+[a-z]:|rd\s+/s|rmdir\s+/s|del\s+/[fsq]|" +
+            @"iwr|irm|iex|invoke-webrequest|invoke-restmethod|invoke-expression|set-mppreference|add-mppreference|remove-item|start-process|bitsadmin|mshta)(?!\w)(?:\s+\S+){0,2})|" +
+            // programs that are also just talked about ("Elixar's PowerShell uses only Windows' modules"): checked when given something to run
+            @"\b(?<w>powershell(?:\.exe)?|pwsh|cmd(?:\.exe)?|msiexec|regedit|wmic|schtasks|attrib|diskpart|takeown|icacls|cacls|vssadmin|rundll32|regsvr32|wscript|cscript|curl|wget|certutil|bcdedit)\b(?<a>(?:\s+\S+){0,2})",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(1));
+        static readonly Regex Argument = new Regex(@"(?:^|\s)[-/""'`]|[\\:%$|&<>]|\.\w", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+
+        public static string NotInGuide(string answer)
+        {
+            if (string.IsNullOrEmpty(answer)) return null;
+            string guide = HelpKb.GuidePlain;
+            try
+            {
+                foreach (Match m in Risky.Matches(answer))
+                {
+                    if (m.Groups["w"].Success && !Argument.IsMatch(m.Groups["a"].Value)) continue;   // just the program's name in a sentence
+                    string s = Squash(m.Value.Trim('`', '"', '\'', '\u201c', '\u201d', '\u2018', '\u2019').TrimEnd('.', ',', ';', ':', ')', ']', '!', '?', '`', '"', '\''));
+                    if (s.Length == 0) continue;
+                    if (guide.IndexOf(s, StringComparison.Ordinal) < 0) return m.Value;
+                }
+            }
+            catch (RegexMatchTimeoutException) { return "?"; }   // couldn't be checked in time: not shown
+            return null;
+        }
+
+        // lower case, one space between words, the way the guide's text is kept for this check
+        public static string Squash(string s) { return Regex.Replace((s ?? "").ToLowerInvariant(), @"\s+", " ", RegexOptions.None, TimeSpan.FromSeconds(1)).Trim(); }
 
         // the answer's text, shown as plain text: no control or direction characters, at most MaxAnswer characters; null if not Ollama's shape
         public static string ParseChat(string json)
@@ -148,6 +189,7 @@ namespace CDriveCleaner
         public static string HttpForTest(string method, string path, string body, int timeoutMs) { return Http(method, path, body, timeoutMs); }
         static string Http(string method, string path, string body, int timeoutMs)
         {
+            if (!Policy.Allowed("ai.local")) throw new WebException("Potionseller's local AI is turned off by the policy");   // the last word, whoever calls
             var req = (HttpWebRequest)WebRequest.Create((PortForTest > 0 ? "http://127.0.0.1:" + PortForTest : Host) + path);
             req.Method = method;
             req.Proxy = null;                      // straight to this PC, never through a proxy

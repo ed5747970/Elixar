@@ -2128,6 +2128,9 @@ HE.setdefault('Checking for Ollama on this PC...', 'בודק אם יש Ollama ב
 HE.setdefault('Want smarter answers? Install Ollama with a model, then open this chat again.', "רוצים תשובות חכמות יותר? התקינו Ollama עם מודל ופתחו שוב את הצ'אט.")
 HE.setdefault('Only this PC (127.0.0.1); AI answers can be wrong.', 'רק המחשב הזה (127.0.0.1); תשובות AI יכולות לטעות.')
 HE.setdefault("Potionseller will send your questions, with the matching parts of Elixar's guide, to the Ollama program on this PC (127.0.0.1).\n\nNothing leaves this PC. AI answers can be wrong, so the guide's own answer is shown with them.\n\nTurn it on?", 'ה-Potionseller ישלח את השאלות שלכם, עם החלקים המתאימים מהמדריך של Elixar, לתוכנת Ollama במחשב הזה (127.0.0.1).\n\nשום דבר לא יוצא מהמחשב. תשובות AI יכולות לטעות, ולכן התשובה מהמדריך מוצגת איתן.\n\nלהפעיל?')
+HE.setdefault("Potionseller's local AI", "ה-AI המקומי של Potionseller")
+HE.setdefault("Potionseller chat may ask an AI that runs on this PC (Ollama, 127.0.0.1 only; nothing leaves the PC). Not allowed: answers come only from Elixar's own guide.", "צ'אט Potionseller יכול לשאול AI שרץ במחשב הזה (Ollama, רק 127.0.0.1; שום דבר לא יוצא מהמחשב). לא מותר: התשובות מגיעות רק מהמדריך של Elixar.")
+HE.setdefault("The local AI is turned off by the policy; answers come from Elixar's guide.", "ה-AI המקומי כבוי לפי המדיניות; התשובות מגיעות מהמדריך של Elixar.")
 import json,sys
 def cs(s): return '"' + s.replace('\\','\\\\').replace('"','\\"').replace('\n','\\n') + '"'
 out=['// Hebrew texts. Generated from guide/he.py; anything missing stays in English.','using System;','using System.Collections.Generic;','using System.Linq;','namespace CDriveCleaner','{','    public static partial class Lang','    {','        static Dictionary<string, string> BuildHebrew()','        {','            var d = new Dictionary<string, string>();']
