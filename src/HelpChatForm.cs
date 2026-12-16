@@ -88,13 +88,15 @@ namespace CDriveCleaner
             Controls.Add(head);
 
             // the welcome is written once the window exists (before that the conversation can't take bold or colour)
-            Shown += (o, e) =>
+            // (after every other Shown handler, so the theme's colours are in place first)
+            Shown += (o, e) => BeginInvoke((Action)(() =>
             {
+                if (IsDisposed) return;
                 if (talk.TextLength == 0)
                     Say("Potionseller", H("Welcome, traveller! Ask me anything about Elixar: how to free space, what's safe to clean, how to get files back...",
                                           "ברוכים הבאים! שאלו אותי כל דבר על Elixar: איך לפנות מקום, מה בטוח לנקות, איך להחזיר קבצים..."), false);
                 input.Focus(); ProbeOllama();
-            };
+            }));
         }
 
         float sc = 1f;
@@ -163,7 +165,10 @@ namespace CDriveCleaner
                 try
                 {
                     if (mark >= 0 && mark < talk.TextLength && talk.Text.Substring(mark).StartsWith("Potionseller"))
-                    { talk.ReadOnly = false; talk.Select(mark, talk.TextLength - mark); talk.SelectedText = ""; talk.ReadOnly = true; }
+                    {
+                        int from = mark > 0 && talk.Text[mark - 1] == '\n' ? mark - 1 : mark;   // with the line break before it: no empty gap
+                        talk.ReadOnly = false; talk.Select(from, talk.TextLength - from); talk.SelectedText = ""; talk.ReadOnly = true;
+                    }
                 }
                 catch { }
                 var a = t.IsFaulted || t.Result == null ? new HelpAi.Answer { Error = t.Exception == null ? "?" : t.Exception.GetBaseException().Message } : t.Result;
@@ -212,6 +217,8 @@ namespace CDriveCleaner
                 l.LinkClicked += (o, ev) => AskNow(q);
                 actions.Controls.Add(l);
             }
+            foreach (Control c in actions.Controls) Theme.Apply(c);   // made after the window was themed
+            actions.Visible = actions.Controls.Count > 0;            // no empty gap above the question box
             actions.ResumeLayout();
         }
 
@@ -242,7 +249,7 @@ namespace CDriveCleaner
                 int start = talk.TextLength + (talk.TextLength > 0 ? 1 : 0);
                 talk.SelectionStart = talk.TextLength; talk.SelectionLength = 0;
                 talk.SelectionFont = new Font(talk.Font, FontStyle.Bold);
-                talk.SelectionColor = user ? Color.FromArgb(0, 102, 170) : Color.FromArgb(91, 76, 196);
+                talk.SelectionColor = Theme.MapFore(user ? Color.FromArgb(0, 102, 170) : Color.FromArgb(91, 76, 196));   // readable in the dark theme too
                 talk.AppendText((talk.TextLength > 0 ? "\n" : "") + who + "\n");
                 talk.SelectionFont = talk.Font;
                 talk.SelectionColor = talk.ForeColor;
