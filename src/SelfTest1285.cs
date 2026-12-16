@@ -182,7 +182,7 @@ namespace CDriveCleaner
                     if (hits > 0) return "a connection was made";
                     using (var f = new HelpChatForm(new System.Drawing.Font("Arial", 9), null, p => { }))
                     {
-                        f.Show(); for (int i = 0; i < 30; i++) { Application.DoEvents(); System.Threading.Thread.Sleep(20); }
+                        f.Show(); PumpUntil(() => f.Controls.Find("aiNote", true).Any(c => c.Text.Contains("policy")), 15000); Pump(300);
                         if (probed != 0) return "Ollama was checked";
                         if (f.AiOn) return "AI on";
                         f.AskNow("how do i free up space");
@@ -270,7 +270,7 @@ namespace CDriveCleaner
                 {
                     var f = new HelpChatForm(new System.Drawing.Font("Arial", 9), null, p => { });
                     f.Show(); Pump(200);
-                    f.PostForTest(() => ranOpen = true); Pump(100);
+                    f.PostForTest(() => ranOpen = true); PumpUntil(() => ranOpen, 10000);
                     if (!ranOpen) return "a result on an open window didn't run";
                     f.PostForTest(() => ran = true);
                     f.Close(); f.Dispose(); Pump(200);
@@ -291,11 +291,11 @@ namespace CDriveCleaner
                     Settings.Set("PotionsellerAiAsked", "1"); Settings.Set("PotionsellerAi", "1");
                     using (var f = new HelpChatForm(new System.Drawing.Font("Arial", 9), null, p => pageAsked = p))
                     {
-                        f.Show(); Pump(800);
+                        f.Show(); PumpUntil(() => f.AiOn, 20000);
                         if (!f.AiOn) return "the AI wasn't on after it was allowed";
                         f.AskNow("what's the weather tomorrow"); Pump(300);
                         if (aiCalls != 0) return "an off-topic question went to the AI";
-                        f.AskNow("how do i get deleted files back"); Pump(1500);
+                        f.AskNow("how do i get deleted files back"); PumpUntil(() => f.Conversation.Contains("Put back"), 30000);
                         if (aiCalls != 1) return "the AI was asked " + aiCalls + " times";
                         if (f.Conversation.Contains("evil.example") || !f.Conversation.Contains("isn't shown") || !f.Conversation.Contains("Put back")) return "the AI's answer was shown, or the guide's is missing";
                         var buttons = All(f).OfType<Button>().Where(b => b.Text != Lang.T("Ask") && b.Parent != null && b.Parent.Visible).Select(b => b.Text).ToList();
@@ -340,6 +340,13 @@ namespace CDriveCleaner
         }
 
         static IEnumerable<Control> All(Control c) { foreach (Control x in c.Controls) { yield return x; foreach (var y in All(x)) yield return y; } }
+        // waits for something done in the background (a slow PC or a busy test machine can take a while), at most ms
+        static bool PumpUntil(Func<bool> done, int ms)
+        {
+            var end = DateTime.Now.AddMilliseconds(ms);
+            while (DateTime.Now < end) { Application.DoEvents(); if (done()) return true; System.Threading.Thread.Sleep(15); }
+            return done();
+        }
         static void Pump(int ms) { var end = DateTime.Now.AddMilliseconds(ms); while (DateTime.Now < end) { Application.DoEvents(); System.Threading.Thread.Sleep(15); } }
     }
 }
