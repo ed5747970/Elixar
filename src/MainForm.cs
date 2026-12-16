@@ -335,8 +335,12 @@ namespace CDriveCleaner
             footer.Controls.Add(footRow);
             footer.Resize += (o, e) => footRow.Location = new Point(Math.Max(0, (footer.Width - footRow.Width) / 2), 0);
             footRow.SizeChanged += (o, e) => footRow.Location = new Point(Math.Max(0, (footer.Width - footRow.Width) / 2), 0);
+            var lnkChat = footLink("Potionseller chat");
+            footRow.Controls.Add(footText("   \u00b7   ")); footRow.Controls.Add(lnkChat);
+            lnkChat.LinkClicked += (o, e) => OpenPotionseller();
             var guideMenu = new ContextMenuStrip();
             guideMenu.Items.Add("Open the user guide (F1)", null, (o, e) => OpenGuide());
+            guideMenu.Items.Add("Ask the Potionseller (Shift+F1)", null, (o, e) => OpenPotionseller());
             guideMenu.Items.Add("Save a copy of the guide...", null, (o, e) => SaveGuide());
             lnkGuide.LinkClicked += (o, e) => guideMenu.Show(lnkGuide, new Point(0, -guideMenu.PreferredSize.Height));
             lnkVerify.LinkClicked += (o, e) => { using (var f = new IntegrityForm(s)) { f.Shown += (o2, e2) => { Theme.Apply(f); Lang.Apply(f); }; f.ShowDialog(this); } };
@@ -356,6 +360,7 @@ namespace CDriveCleaner
             KeyPreview = true;
             KeyDown += (o, e) =>
             {
+                if (e.KeyCode == Keys.F1 && e.Shift) { e.Handled = true; OpenPotionseller(); return; }
                 if (e.KeyCode == Keys.F1) { e.Handled = true; OpenGuide(); return; }
                 if (e.KeyCode != Keys.F5) return;
                 e.Handled = true;
@@ -473,6 +478,37 @@ namespace CDriveCleaner
                     Close();
                 }));
             }));
+        }
+
+        // Potionseller chat: answers about Elixar from its own guide (HelpChatForm); one window at a time
+        HelpChatForm potionseller;
+        public void OpenPotionseller()
+        {
+            if (potionseller != null && !potionseller.IsDisposed) { potionseller.Activate(); return; }
+            potionseller = new HelpChatForm(Font, Icon, GoToPage);
+            potionseller.Shown += (o, e) => { Theme.Apply(potionseller); Lang.Apply(potionseller); };
+            potionseller.FormClosed += (o, e) => { potionseller = null; };
+            potionseller.Show(this);
+        }
+
+        // opens one of the top pages by its name (Potionseller's "Open ..." buttons); a page this PC doesn't show: nothing
+        public void GoToPage(string page)
+        {
+            TabPage p = null;
+            switch (page)
+            {
+                case "dashboard": p = pageDash; break;
+                case "cleaner": p = pageClean; break;
+                case "apps": p = pageApps; break;
+                case "tools": p = pageTools; break;
+                case "phone": p = pagePhone; break;
+                case "email": p = pageEmail; break;
+                case "automation": p = pageAuto; break;
+                case "settings": p = pageSettings; break;
+                case "logs": p = pageLogs; break;
+                case "policy": p = pagePolicy; break;
+            }
+            if (p != null && tabs.TabPages.Contains(p)) { tabs.SelectedTab = p; Activate(); }
         }
 
         public void OpenGuide()

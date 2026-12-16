@@ -1881,6 +1881,7 @@ namespace CDriveCleaner
                         SelfTest1270.All(root, check);
                         SelfTest1272.All(root, check);
                         SelfTest1279.All(root, check);
+                        SelfTest1285.All(root, check);   // Potionseller chat
                     }
                     // ---- similar photos, empty folders, compression ----
                     {

@@ -2120,6 +2120,14 @@ HE.setdefault('A Hugging Face model download. Remove it in Tools > System space 
 HE.setdefault('  Opened Settings > System > Recovery: Point-in-time restore is there.', '  נפתחו הגדרות > מערכת > שחזור: שם נמצא השחזור לנקודת זמן.')
 HE.setdefault('  Opened Settings > Privacy & security: choose Recall & snapshots.', '  נפתחו הגדרות > פרטיות ואבטחה: בחרו Recall ותמונות.')
 HE.setdefault('Open Recall settings', 'פתיחת הגדרות Recall')
+HE.setdefault('Potionseller chat', "צ'אט Potionseller")
+HE.setdefault('Ask the Potionseller (Shift+F1)', 'שאלו את ה-Potionseller (Shift+F1)')
+HE.setdefault('Ask', 'שאל')
+HE.setdefault('Answer with my local AI (Ollama)', 'ענה עם ה-AI המקומי שלי (Ollama)')
+HE.setdefault('Checking for Ollama on this PC...', 'בודק אם יש Ollama במחשב הזה...')
+HE.setdefault('Want smarter answers? Install Ollama with a model, then open this chat again.', "רוצים תשובות חכמות יותר? התקינו Ollama עם מודל ופתחו שוב את הצ'אט.")
+HE.setdefault('Only this PC (127.0.0.1); AI answers can be wrong.', 'רק המחשב הזה (127.0.0.1); תשובות AI יכולות לטעות.')
+HE.setdefault("Potionseller will send your questions, with the matching parts of Elixar's guide, to the Ollama program on this PC (127.0.0.1).\n\nNothing leaves this PC. AI answers can be wrong, so the guide's own answer is shown with them.\n\nTurn it on?", 'ה-Potionseller ישלח את השאלות שלכם, עם החלקים המתאימים מהמדריך של Elixar, לתוכנת Ollama במחשב הזה (127.0.0.1).\n\nשום דבר לא יוצא מהמחשב. תשובות AI יכולות לטעות, ולכן התשובה מהמדריך מוצגת איתן.\n\nלהפעיל?')
 import json,sys
 def cs(s): return '"' + s.replace('\\','\\\\').replace('"','\\"').replace('\n','\\n') + '"'
 out=['// Hebrew texts. Generated from guide/he.py; anything missing stays in English.','using System;','using System.Collections.Generic;','using System.Linq;','namespace CDriveCleaner','{','    public static partial class Lang','    {','        static Dictionary<string, string> BuildHebrew()','        {','            var d = new Dictionary<string, string>();']

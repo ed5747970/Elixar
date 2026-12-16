@@ -2414,6 +2414,14 @@ namespace CDriveCleaner
             d["A Hugging Face model download. Remove it in Tools > System space > Local AI models."] = "מודל שהורד מ-Hugging Face. הסירו אותו בכלים > שטח מערכת > מודלים מקומיים של AI.";
             d["  Opened Settings > System > Recovery: Point-in-time restore is there."] = "  נפתחו הגדרות > מערכת > שחזור: שם נמצא השחזור לנקודת זמן.";
             d["  Opened Settings > Privacy & security: choose Recall & snapshots."] = "  נפתחו הגדרות > פרטיות ואבטחה: בחרו Recall ותמונות.";
+            d["Potionseller chat"] = "צ'אט Potionseller";
+            d["Ask the Potionseller (Shift+F1)"] = "שאלו את ה-Potionseller (Shift+F1)";
+            d["Ask"] = "שאל";
+            d["Answer with my local AI (Ollama)"] = "ענה עם ה-AI המקומי שלי (Ollama)";
+            d["Checking for Ollama on this PC..."] = "בודק אם יש Ollama במחשב הזה...";
+            d["Want smarter answers? Install Ollama with a model, then open this chat again."] = "רוצים תשובות חכמות יותר? התקינו Ollama עם מודל ופתחו שוב את הצ'אט.";
+            d["Only this PC (127.0.0.1); AI answers can be wrong."] = "רק המחשב הזה (127.0.0.1); תשובות AI יכולות לטעות.";
+            d["Potionseller will send your questions, with the matching parts of Elixar's guide, to the Ollama program on this PC (127.0.0.1).\n\nNothing leaves this PC. AI answers can be wrong, so the guide's own answer is shown with them.\n\nTurn it on?"] = "ה-Potionseller ישלח את השאלות שלכם, עם החלקים המתאימים מהמדריך של Elixar, לתוכנת Ollama במחשב הזה (127.0.0.1).\n\nשום דבר לא יוצא מהמחשב. תשובות AI יכולות לטעות, ולכן התשובה מהמדריך מוצגת איתן.\n\nלהפעיל?";
             // texts with numbers in them
             Pat(@"\.\.\.and (\d+) more", m => "...ועוד " + m.Groups[1].Value);
             Pat(@"(.+), and it can (.+)\. Remove it unless you added it yourself\.", m => T(m.Groups[1].Value) + ", והוא יכול " + T(char.ToUpperInvariant(m.Groups[2].Value[0]) + m.Groups[2].Value.Substring(1)) + ". הסירו אותו אלא אם הוספתם אותו בעצמכם.");
