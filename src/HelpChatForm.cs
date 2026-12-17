@@ -189,7 +189,7 @@ namespace CDriveCleaner
                 var a = t.IsFaulted || t.Result == null ? new HelpAi.Answer { Error = t.Exception == null ? "?" : t.Exception.GetBaseException().Message } : t.Result;
                 if (a.Ok) Say("Potionseller (" + H("local AI", "AI מקומי") + ", " + model + ")", a.Text + "\n" + H("(An AI answer: it can be wrong.)", "(תשובת AI: היא יכולה לטעות.)"), false);
                 else Say("Potionseller", a.Error, false);
-                if (reply.Found) ShowReply(reply, H("From the guide: ", "מהמדריך: "));
+                if (reply.Found) ShowReply(reply, H("From the guide: ", "מהמדריך: "), turn.Note);
                 else ShowActions(new List<HelpReply> { reply }, null);
                 input.Focus();
             }));
@@ -210,12 +210,12 @@ namespace CDriveCleaner
             ShowActions(t.Parts, t.Choices);
         }
 
-        void ShowReply(HelpReply r, string prefix = "")
+        void ShowReply(HelpReply r, string prefix = "", string before = null)
         {
             string text = r.Text, title = r.Found && !r.Greeting && r.Title.Length > 0 ? prefix + r.Title : null;
             if (!r.Found && !r.OffTopic && r.Related.Count > 0)
                 text += "\n" + H("Maybe one of these:", "אולי אחת מאלה:") + "\n" + string.Join("\n", r.Related.Select(e => "• " + Title(e)));
-            Say("Potionseller", text, false, null, title);
+            Say("Potionseller", text, false, before, title);
             ShowActions(new List<HelpReply> { r }, null);
         }
 

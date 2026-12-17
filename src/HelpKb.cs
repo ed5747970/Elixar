@@ -506,7 +506,7 @@ E("app-updates", "apps", "apps", "update apps winget newer version", "לעדכן
   "Yes. Apps > Updates lists apps with a newer version, using Windows' own package manager (winget). \"Update selected\" or \"Update all\" runs each app's own installer quietly; close the apps first. Each update is written in Logs.",
   "האם Elixar יכול לעדכן את האפליקציות שלי?",
   "כן. אפליקציות (Apps) > עדכונים מציג אפליקציות שיש להן גרסה חדשה, דרך מנהל החבילות של Windows עצמה (winget). \"עדכן את המסומנים\" או \"עדכן הכול\" מריצים בשקט את המתקין של כל אפליקציה; סגרו את האפליקציות קודם. כל עדכון נכתב ביומן (Logs)."),
-E("startup", "tools", "tools", "startup slow boot programs start with windows", "הפעלה איטית תוכנות שעולות עם Windows",
+E("startup", "tools", "tools", "startup slow boot programs start with windows faster quicker speed", "הפעלה איטית תוכנות שעולות עם Windows מהר יותר מהירות",
   "How do I stop programs from starting with Windows?",
   "Open Tools > Startup. It lists everything that starts with Windows; switch off what you don't need. Each switch is written in Logs and can be turned back on there or in the same list.",
   "איך מונעים מתוכנות לעלות עם Windows?",

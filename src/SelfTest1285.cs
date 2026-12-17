@@ -337,6 +337,9 @@ namespace CDriveCleaner
                     "en|how do i free up space on c|free-space", "en|how do i see what takes the most space|space-map", "en|how do i unistal programs|uninstall",
                     "en|how do i find dupliate files|duplicates", "en|how do i free space, and is it safe?|free-space+safe",
                     "en|how do i uninstall apps and how do i stop startup programs|uninstall+startup", "en|can you delete windows.old for me|act:windows-old",
+                    "en|how much room is left on my c drive|live", "en|what's using all my storage|live", "en|what was deleted this week|live",
+                    "en|hwo do i chnage the langauge|language", "en|how do i make windows start faster|startup", "en|delete my temp files please|act:safe",
+                    "en|how do i get my deleted photos back and how long are they kept|undo", "en|how to cook rice|OFF", "en|write me a poem|OFF",
                     "en|what's the weather tomorrow|OFF", "en|tell me a joke|OFF", "en|who won the football game|OFF", "en|uninstall|ASK", "en|ai|ASK",
                     "he|\u05db\u05de\u05d4 \u05de\u05e7\u05d5\u05dd \u05d0\u05e4\u05e9\u05e8 \u05dc\u05e4\u05e0\u05d5\u05ea|live",
                     "he|\u05de\u05d4 Elixar \u05de\u05d7\u05e7 \u05d0\u05ea\u05de\u05d5\u05dc|live",
@@ -357,6 +360,7 @@ namespace CDriveCleaner
                 var ctx = new HelpContext();
                 HelpSmart.Think("can i delete windows.old", false, n => SampleFacts(), ctx);
                 if (shape(HelpSmart.Think("is it safe?", false, n => SampleFacts(), ctx)) != "windows-old") return "follow-up: is it safe";
+                if (shape(HelpSmart.Think("is it safe to delete temp files", false, n => SampleFacts(), ctx)) != "safe") return "a full question was read as a follow-up";
                 ctx = new HelpContext();
                 HelpSmart.Think("what did elixar delete yesterday", false, n => SampleFacts(), ctx);
                 var today = HelpSmart.Think("and today?", false, n => SampleFacts(), ctx);

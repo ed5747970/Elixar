@@ -83,15 +83,33 @@ namespace CDriveCleaner
 
     public static class HelpSmart
     {
-        static bool He;
+        [ThreadStatic] static bool He;
         static string H(string en, string he) { return He ? he : en; }
         static readonly TimeSpan T = TimeSpan.FromMilliseconds(250);
-        static bool M(string s, string pattern) { return Regex.IsMatch(s, pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, T); }
+        // a pattern that takes too long (a slow PC, an odd question) just doesn't match
+        static bool M(string s, string pattern)
+        {
+            try { return Regex.IsMatch(s, pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, T); }
+            catch (RegexMatchTimeoutException) { return false; }
+        }
 
         public const int MaxParts = 3;
 
         public static HelpTurn Think(string question, bool hebrew, Func<HelpFacts> facts, HelpContext ctx) { return Think(question, hebrew, facts == null ? (Func<string, HelpFacts>)null : n => facts(), ctx); }
         public static HelpTurn Think(string question, bool hebrew, Func<string, HelpFacts> facts, HelpContext ctx)
+        {
+            try { return ThinkIn(question, hebrew, facts, ctx); }
+            catch (Exception)
+            {
+                // whatever went wrong while thinking, the plain written answer still comes (and a crash never reaches the window)
+                var turn = new HelpTurn();
+                try { turn.Parts.Add(HelpKb.Answer(question, hebrew)); }
+                catch (Exception) { turn.Parts.Add(new HelpReply { Text = hebrew ? "לא הצלחתי להבין את השאלה. נסו לנסח אחרת." : "I couldn't work that question out. Try putting it another way." }); }
+                return turn;
+            }
+        }
+
+        static HelpTurn ThinkIn(string question, bool hebrew, Func<string, HelpFacts> facts, HelpContext ctx)
         {
             He = hebrew;
             var turn = new HelpTurn();
@@ -116,15 +134,25 @@ namespace CDriveCleaner
                 turn.Parts.Add(r);
                 if (r.Entry != null) ctx.Topic = r.Entry;
             }
-            // a split that left one part unanswered: the question taken whole is better
-            if (turn.Parts.Count > 1 && (turn.Parts.Any(r => !r.Found || r.Clarify)
-                || turn.Parts.Where(r => r.Entry != null).GroupBy(r => r.Entry).Any(g => g.Count() > 1)))   // two parts, one answer: once
+            if (turn.Parts.Count > 1)
             {
-                turn.Parts.Clear(); notes.Clear(); turn.Choices.Clear();
-                var r = One(q, hebrew, once, ctx, turn);
-                if (r.Fixed.Length > 0 && r.Found) notes.Add(r.Fixed);
-                turn.Parts.Add(r);
-                if (r.Entry != null) ctx.Topic = r.Entry;
+                // two parts with one answer: given once
+                var seen = new HashSet<string>();
+                turn.Parts = turn.Parts.Where(r => !r.Found || seen.Add(r.Entry != null ? "e:" + r.Entry.Id : "t:" + r.Title)).ToList();
+                // a part left unanswered: the question taken whole, if that has an answer; if not, the parts that do
+                if (turn.Parts.Any(r => !r.Found))
+                {
+                    var keep = turn.Parts.Where(r => r.Found).ToList();
+                    var w = new HelpTurn();
+                    var r1 = One(q, hebrew, once, ctx, w);
+                    if (r1.Found || keep.Count == 0)
+                    {
+                        turn.Parts = new List<HelpReply> { r1 }; turn.Choices = w.Choices; notes.Clear();
+                        if (r1.Fixed.Length > 0 && r1.Found) notes.Add(r1.Fixed);
+                        if (r1.Entry != null) ctx.Topic = r1.Entry;
+                    }
+                    else turn.Parts = keep;
+                }
             }
             if (notes.Count > 0) turn.Note = H("(I read ", "(קראתי ") + string.Join(", ", notes.Distinct()) + ")";
             return turn;
@@ -150,7 +178,7 @@ namespace CDriveCleaner
 
             var r = HelpKb.Answer(q, hebrew);
             // a follow-up ("is it safe?", "how do I undo it?") is read with the last topic
-            if (follow && ctx.Topic != null && !r.Greeting)
+            if (follow && ctx.Topic != null && !r.Greeting && (!r.Found || HelpKb.Words(q).Count <= 2))   // a full question stands on its own
             {
                 string topic = hebrew && ctx.Topic.QHe.Length > 0 ? ctx.Topic.QHe : ctx.Topic.Q;
                 var r2 = HelpKb.Answer(q + " " + topic, hebrew);
@@ -474,7 +502,7 @@ namespace CDriveCleaner
         {
             if (d.Date == now.Date) return H("today", "היום");
             if (d.Date == now.Date.AddDays(-1)) return H("yesterday", "אתמול");
-            return H("on ", "ב-") + d.ToString("d MMM", CultureInfo.InvariantCulture);
+            return H("on ", "ב-") + d.ToString("d MMM", He ? new CultureInfo("he-IL") : CultureInfo.InvariantCulture);
         }
         static string When(DateTime d, DateTime now) { return DayWord(d, now) + " " + d.ToString("HH:mm", CultureInfo.InvariantCulture); }
     }
