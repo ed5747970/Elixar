@@ -207,6 +207,9 @@ namespace CDriveCleaner
                         var chat = m.PotionsellerForTest;
                         if (chat == null || !chat.Visible) return "the chat didn't open";
                         m.OpenPotionseller(); if (m.PotionsellerForTest != chat) return "a second chat";
+                        // Elixar hands the chat this PC's real facts: the drive's free space
+                        chat.AskNow("how much space do I have left"); Pump(200);
+                        if (!chat.Conversation.Contains(" free of ") && !chat.Conversation.Contains("Type a question")) return "no live answer from Elixar's own facts";
                         m.Hide(); for (int i = 0; i < 20; i++) Application.DoEvents();
                         if (!chat.IsDisposed && chat.Visible) return "the chat stayed open while Elixar was hidden";
                         if (m.PotionsellerForTest != null) return "still held";
@@ -325,6 +328,112 @@ namespace CDriveCleaner
                 return null;
             });
 
+            Run(check, "Smart Potionseller: answers from this PC's facts, typos, two-part questions, follow-ups, 'do you mean', and 'I can't do that from the chat', in English and Hebrew", () =>
+            {
+                var cases = new[] {
+                    "en|how much space can I free?|live", "en|how much space do I have left|live", "en|my disk is almost full|live", "en|what is taking up my space|live",
+                    "en|what did elixar delete yesterday|live", "en|what's in undo|live", "en|how much has elixar freed|live", "en|what's my pc health|live",
+                    "en|what is pc health|health", "en|when did i last scan|live", "en|what version is this|live", "en|is my pc faster now|live",
+                    "en|how do i free up space on c|free-space", "en|how do i see what takes the most space|space-map", "en|how do i unistal programs|uninstall",
+                    "en|how do i find dupliate files|duplicates", "en|how do i free space, and is it safe?|free-space+safe",
+                    "en|how do i uninstall apps and how do i stop startup programs|uninstall+startup", "en|can you delete windows.old for me|act:windows-old",
+                    "en|what's the weather tomorrow|OFF", "en|tell me a joke|OFF", "en|who won the football game|OFF", "en|uninstall|ASK", "en|ai|ASK",
+                    "he|\u05db\u05de\u05d4 \u05de\u05e7\u05d5\u05dd \u05d0\u05e4\u05e9\u05e8 \u05dc\u05e4\u05e0\u05d5\u05ea|live",
+                    "he|\u05de\u05d4 Elixar \u05de\u05d7\u05e7 \u05d0\u05ea\u05de\u05d5\u05dc|live",
+                    "he|\u05de\u05d4 \u05d9\u05e9 \u05d1\u05d1\u05d9\u05d8\u05d5\u05dc|live",
+                    "he|\u05e1\u05e4\u05e8 \u05dc\u05d9 \u05d1\u05d3\u05d9\u05d7\u05d4|OFF" };
+                Func<HelpTurn, string> shape = t => string.Join("+", t.Parts.Select(p => p.Clarify ? "ASK" : p.Live ? "live" : p.OffTopic ? "OFF" : p.Entry == null ? "none" : (p.Action ? "act:" : "") + p.Entry.Id));
+                foreach (var c in cases)
+                {
+                    var x = c.Split('|'); bool he = x[0] == "he";
+                    var t = HelpSmart.Think(x[1], he, n => SampleFacts(), new HelpContext());
+                    if (shape(t) != x[2]) return x[1] + " -> " + shape(t) + " (want " + x[2] + ")";
+                    if (x[2] == "ASK" && t.Choices.Count != 2) return x[1] + ": choices";
+                    if (x[2] == "live" && he && !t.Parts[0].Text.Any(ch => ch >= '\u05d0' && ch <= '\u05ea')) return x[1] + ": not in Hebrew";
+                }
+                var typo = HelpSmart.Think("how do i unistal programs", false, n => SampleFacts(), new HelpContext());
+                if (!typo.Note.Contains("\u201cuninstall\u201d")) return "typo note: " + typo.Note;
+                // follow-ups
+                var ctx = new HelpContext();
+                HelpSmart.Think("can i delete windows.old", false, n => SampleFacts(), ctx);
+                if (shape(HelpSmart.Think("is it safe?", false, n => SampleFacts(), ctx)) != "windows-old") return "follow-up: is it safe";
+                ctx = new HelpContext();
+                HelpSmart.Think("what did elixar delete yesterday", false, n => SampleFacts(), ctx);
+                var today = HelpSmart.Think("and today?", false, n => SampleFacts(), ctx);
+                if (shape(today) != "live" || !today.Parts[0].Text.StartsWith("Nothing today")) return "follow-up: and today -> " + today.Parts[0].Text;
+                // the written answers' own questions are answered, never asked back
+                foreach (bool he in new[] { false, true })
+                    foreach (var e in HelpKb.Entries.Where(e => !e.FromGuide))
+                    {
+                        var t = HelpSmart.Think(he ? e.QHe : e.Q, he, n => SampleFacts(), new HelpContext());
+                        if (t.Choices.Count > 0 || t.Parts.Count != 1 || t.Parts[0].Entry != e) return "written question " + e.Id + (he ? " (he)" : "") + " -> " + shape(t);
+                    }
+                // what the answers say
+                var yes = HelpSmart.Think("what did elixar delete yesterday", false, n => SampleFacts(), new HelpContext()).Parts[0].Text;
+                if (!yes.Contains("7 changes") || !yes.Contains("Spotify, Teams")) return "changes: " + yes;
+                var can = HelpSmart.Think("how much space can I free?", false, n => SampleFacts(), new HelpContext()).Parts[0];
+                if (!can.Text.Contains("7.6 GB safe") || can.Page != "cleaner") return "can free: " + can.Text;
+                // with nothing known: says so, doesn't guess
+                var none = HelpSmart.Think("how much space can I free?", false, n => new HelpFacts(), new HelpContext()).Parts[0].Text;
+                if (!none.StartsWith("I don't know yet")) return "no scan: " + none;
+                var never = HelpSmart.Think("what did elixar change", false, n => new HelpFacts(), new HelpContext()).Parts[0].Text;
+                if (!never.Contains("hasn't changed anything")) return "no changes: " + never;
+                return null;
+            });
+
+            Run(check, "Smart Potionseller reads only what a question needs (nothing for a question about how Elixar works), and a name from this PC is shown as plain, short text", () =>
+            {
+                var asked = new List<string>();
+                Func<string, HelpFacts> f = n => { asked.Add(n); return SampleFacts(); };
+                HelpSmart.Think("how do I find duplicate files", false, f, new HelpContext());
+                HelpSmart.Think("tell me a joke", false, f, new HelpContext());
+                if (asked.Count != 0) return "read for a how-to question: " + string.Join(",", asked);
+                HelpSmart.Think("what did elixar delete yesterday", false, f, new HelpContext());
+                if (asked.Count != 1 || asked[0] != "changes") return "read: " + string.Join(",", asked);
+                asked.Clear(); HelpSmart.Think("how much space can I free, and what's in undo?", false, f, new HelpContext());
+                if (!asked.SequenceEqual(new[] { "can-free", "undo" })) return "two parts read: " + string.Join(",", asked);
+                // a start-up app's name is whatever its maker wrote
+                string odd = "Sp\u202eotify" + new string('x', 300) + "\u0007";
+                var t = HelpSmart.Think("what did elixar change yesterday", false, n => OddFacts(odd), new HelpContext()).Parts[0].Text;
+                if (t.Any(c => c == '\u202e' || c == '\u0007') || !t.Contains("[?]") || t.Split('\n').Any(l => l.Length > 200)) return "odd name shown: " + t.Length;
+                // gathering never throws, whatever can't be read
+                foreach (var n in new[] { "", "space", "can-free", "version", "nonsense" })
+                    if (HelpFacts.Gather(null, null, null, n) == null) return "gather " + n;
+                return null;
+            });
+
+            Run(check, "Smart Potionseller in the window: answers from this PC never go to the local AI, their buttons are Elixar's own pages, and 'do you mean' choices ask the question", () =>
+            {
+                var keepM = HelpChatForm.ModelsForTest; var keepP = HelpAi.PostForTest; int aiCalls = 0;
+                string keepAi = Settings.Get("PotionsellerAi", ""), keepAsked = Settings.Get("PotionsellerAiAsked", "");
+                Settings.Set("PotionsellerAi", "1"); Settings.Set("PotionsellerAiAsked", "1");
+                HelpChatForm.ModelsForTest = () => new List<string> { "llama3.2:3b" };
+                HelpAi.PostForTest = (a, b) => { aiCalls++; return "{\"message\":{\"content\":\"Open the Cleaner and click Scan.\"}}"; };
+                string page = null;
+                try
+                {
+                    using (var f = new HelpChatForm(new System.Drawing.Font("Arial", 9), null, p => page = p, n => SampleFacts()))
+                    {
+                        f.Show(); PumpUntil(() => f.AiOn, 20000);
+                        if (!f.AiOn) return "AI not on";
+                        f.AskNow("how much space can I free?"); Pump(300);
+                        if (aiCalls != 0) return "this PC's facts went to the AI";
+                        if (!f.Conversation.Contains("7.6 GB safe")) return "no live answer";
+                        var open = All(f).OfType<Button>().FirstOrDefault(b => b.Text == "Open Cleaner");
+                        if (open == null) return "no Open Cleaner"; open.PerformClick(); if (page != "cleaner") return "opened " + page;
+                        f.AskNow("uninstall"); Pump(300);
+                        if (aiCalls != 0) return "a question back went to the AI";
+                        var links = All(f).OfType<LinkLabel>().Where(l => l.Text.Contains("uninstall")).ToList();
+                        if (links.Count != 2) return "choices " + links.Count;
+                        f.AskNow(links[0].Text); PumpUntil(() => aiCalls == 1 && f.Conversation.Contains("Open Apps") == false, 100);
+                        PumpUntil(() => f.Conversation.Contains("(An AI answer"), 30000);
+                        if (aiCalls != 1) return "a plain question didn't go to the AI: " + aiCalls;
+                    }
+                }
+                finally { HelpChatForm.ModelsForTest = keepM; HelpAi.PostForTest = keepP; Settings.Set("PotionsellerAi", keepAi); Settings.Set("PotionsellerAiAsked", keepAsked); }
+                return null;
+            });
+
             Run(check, "Potionseller chat window: off-topic questions never reach the AI, an AI answer adds no buttons or links (only Elixar's own answers do), and Open goes to real pages only", () =>
             {
                 int aiCalls = 0; string pageAsked = null;
@@ -382,6 +491,35 @@ namespace CDriveCleaner
                 finally { Settings.Set("PotionsellerAi", was); Settings.Set("PotionsellerAiAsked", asked); HelpAi.PostForTest = null; HelpChatForm.ModelsForTest = null; }
                 return null;
             });
+        }
+
+        // a PC as the tests see it: a scan, 7 changes yesterday, one clean in Undo, results
+        public static HelpFacts SampleFacts()
+        {
+            var now = DateTime.Now;
+            var f = new HelpFacts { Drive = "C:", Free = 18L << 30, Total = 237L << 30, ScanTime = now.AddMinutes(-40), ScanHasGroups = true, Version = "1.2.85", Health = 82, HealthAt = now.Date };
+            f.Items.Add(new HelpScanItem { Name = "Windows Update leftovers", Size = 4400L << 20, Tier = Tier.Safe, TierKnown = true });
+            f.Items.Add(new HelpScanItem { Name = "Temporary files", Size = 2100L << 20, Tier = Tier.Safe, TierKnown = true });
+            f.Items.Add(new HelpScanItem { Name = "Browser caches", Size = 1300L << 20, Tier = Tier.Safe, TierKnown = true });
+            f.Items.Add(new HelpScanItem { Name = "Recycle Bin", Size = 3000L << 20, Tier = Tier.Review, TierKnown = true });
+            f.Results = new ResultsSummary { Freed = 23L << 30, FreedMonth = 3L << 30, Since = now.AddMonths(-5), Cleans = 9, HealthFirst = 70, HealthNow = 82 };
+            var y = now.Date.AddDays(-1).AddHours(14);
+            for (int i = 0; i < 5; i++) f.Changes.Add(new ChangeLog.Entry { Time = y.AddMinutes(i).ToString("s"), Kind = "Cleaning", Section = "Cleaner", Action = "Cleaned", Target = "x" });
+            f.Changes.Add(new ChangeLog.Entry { Time = y.AddMinutes(9).ToString("s"), Kind = "Startup", Section = "Startup", Detail = "Startup: turned off Spotify" });
+            f.Changes.Add(new ChangeLog.Entry { Time = y.AddMinutes(10).ToString("s"), Kind = "Startup", Section = "Startup", Detail = "Startup: turned off Teams" });
+            f.Undo.Add(new UndoBatch { Time = y, Label = "Cleaner", Bytes = 3200L << 20 });
+            return f;
+        }
+
+        // the same, with odd text wherever a name from this PC goes
+        public static HelpFacts OddFacts(string x)
+        {
+            var f = SampleFacts(); x = x ?? "";
+            f.Items.Add(new HelpScanItem { Name = x, Size = 5L << 30, Tier = Tier.Safe, TierKnown = true });
+            f.Changes.Add(new ChangeLog.Entry { Time = DateTime.Now.Date.AddDays(-1).AddHours(15).ToString("s"), Kind = "Startup", Section = x, Detail = "Startup: turned off " + x });
+            f.Changes.Add(new ChangeLog.Entry { Time = x, Kind = x, Section = x, Detail = x });
+            f.Undo.Add(new UndoBatch { Time = DateTime.Now.AddDays(-1), Label = x, Bytes = 1 });
+            return f;
         }
 
         static IEnumerable<Control> All(Control c) { foreach (Control x in c.Controls) { yield return x; foreach (var y in All(x)) yield return y; } }

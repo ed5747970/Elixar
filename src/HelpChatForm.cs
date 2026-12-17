@@ -27,9 +27,13 @@ namespace CDriveCleaner
         static bool He { get { return Lang.Hebrew; } }
         static string H(string en, string he) { return He ? he : en; }
 
-        public HelpChatForm(Font font, Icon icon, Action<string> goToPage)
+        readonly Func<string, HelpFacts> facts;         // this PC's facts, read only when a question needs them (and only those)
+        readonly HelpContext ctx = new HelpContext();   // what the conversation was about, for follow-ups
+
+        public HelpChatForm(Font font, Icon icon, Action<string> goToPage) : this(font, icon, goToPage, null) { }
+        public HelpChatForm(Font font, Icon icon, Action<string> goToPage, Func<string, HelpFacts> facts)
         {
-            this.goToPage = goToPage;
+            this.goToPage = goToPage; this.facts = facts;
             try { using (var g = CreateGraphics()) sc = Math.Max(1f, g.DpiX / 96f); } catch { }
             Text = "Potionseller chat"; Font = font; Icon = icon;
             StartPosition = FormStartPosition.CenterParent; MinimizeBox = false; ShowInTaskbar = false;
@@ -156,8 +160,11 @@ namespace CDriveCleaner
             input.Clear();
             suggest.Visible = false;
             Say(H("You", "אתם"), q, true);
-            var reply = HelpKb.Answer(q, He);
-            if (!AiOn || reply.Greeting || reply.OffTopic) { ShowReply(reply); return; }
+            var turn = HelpSmart.Think(q, He, facts, ctx);
+            var reply = turn.Parts[0];
+            // the local AI only for a plain question about how Elixar works: never for this PC's own facts (they stay out of it),
+            // a question back, a greeting or something that isn't about Elixar
+            if (!AiOn || !turn.Simple || reply.Greeting || reply.OffTopic) { ShowTurn(turn); return; }
 
             busy = true; btnAsk.Enabled = false; UseWaitCursor = true;
             string model = aiModel.SelectedItem.ToString();
@@ -183,19 +190,33 @@ namespace CDriveCleaner
                 if (a.Ok) Say("Potionseller (" + H("local AI", "AI מקומי") + ", " + model + ")", a.Text + "\n" + H("(An AI answer: it can be wrong.)", "(תשובת AI: היא יכולה לטעות.)"), false);
                 else Say("Potionseller", a.Error, false);
                 if (reply.Found) ShowReply(reply, H("From the guide: ", "מהמדריך: "));
-                else ShowActions(reply);
+                else ShowActions(new List<HelpReply> { reply }, null);
                 input.Focus();
             }));
         }
 
+        void ShowTurn(HelpTurn t)
+        {
+            for (int i = 0; i < t.Parts.Count; i++)
+            {
+                var r = t.Parts[i];
+                string text = r.Text, title = r.Found && !r.Greeting && r.Title.Length > 0 ? r.Title : null;
+                if (r.Clarify && t.Choices.Count > 0) text += "\n" + string.Join("\n", t.Choices.Select(c => "\u2022 " + c));
+                if (!r.Found && !r.OffTopic && r.Related.Count > 0)
+                    text += "\n" + H("Maybe one of these:", "אולי אחת מאלה:") + "\n" + string.Join("\n", r.Related.Select(e => "\u2022 " + Title(e)));
+                string before = ((i == 0 ? t.Note : "") + (t.Note.Length > 0 && i == 0 && r.Lead.Length > 0 ? "\n" : "") + r.Lead).TrimEnd('\n');
+                Say("Potionseller", text, false, before, title);
+            }
+            ShowActions(t.Parts, t.Choices);
+        }
+
         void ShowReply(HelpReply r, string prefix = "")
         {
-            string text = r.Text;
-            if (r.Found && !r.Greeting && r.Title.Length > 0) text = prefix + r.Title + "\n" + r.Text;
+            string text = r.Text, title = r.Found && !r.Greeting && r.Title.Length > 0 ? prefix + r.Title : null;
             if (!r.Found && !r.OffTopic && r.Related.Count > 0)
                 text += "\n" + H("Maybe one of these:", "אולי אחת מאלה:") + "\n" + string.Join("\n", r.Related.Select(e => "• " + Title(e)));
-            Say("Potionseller", text, false);
-            ShowActions(r);
+            Say("Potionseller", text, false, null, title);
+            ShowActions(new List<HelpReply> { r }, null);
         }
 
         static string Title(HelpEntry e) { return He && e.QHe.Length > 0 ? e.QHe : e.Q; }
@@ -226,17 +247,28 @@ namespace CDriveCleaner
         }
 
         // the buttons under an answer: only from Elixar's own written answers
-        void ShowActions(HelpReply r)
+        // the buttons under an answer: pages and the guide only from Elixar's own answers (written ones, or this PC's facts),
+        // and the questions to pick from
+        void ShowActions(List<HelpReply> parts, List<string> choices)
         {
             actions.SuspendLayout();
             foreach (Control c in actions.Controls.Cast<Control>().ToList()) { actions.Controls.Remove(c); c.Dispose(); }
-            if (r.Page.Length > 0 && goToPage != null && PageName(r.Page) != null)
+            foreach (var page in parts.Select(p => p.Page).Where(p => p.Length > 0).Distinct())
             {
-                var b = new Button { Text = H("Open ", "פתח את ") + PageName(r.Page), AutoSize = true, Margin = new Padding(Sc(2)) };
-                string page = r.Page;
-                b.Click += (o, e) => { goToPage(page); };
+                if (goToPage == null || PageName(page) == null) continue;
+                var b = new Button { Text = H("Open ", "פתח את ") + PageName(page), AutoSize = true, Margin = new Padding(Sc(2)) };
+                string pg = page;
+                b.Click += (o, e) => { goToPage(pg); };
                 actions.Controls.Add(b);
             }
+            foreach (var c in choices ?? new List<string>())
+            {
+                var l = new LinkLabel { Text = c, AutoSize = true, Margin = new Padding(Sc(4), Sc(8), Sc(4), 0) };
+                string q = c;
+                l.LinkClicked += (o, ev) => AskNow(q);
+                actions.Controls.Add(l);
+            }
+            var r = parts.Count == 1 ? parts[0] : new HelpReply { Guide = parts.Select(p => p.Guide).FirstOrDefault(g => g.Length > 0) ?? "" };
             if (r.Guide.Length > 0)
             {
                 var b = new Button { Text = H("Open the user guide", "פתח את המדריך"), AutoSize = true, Margin = new Padding(Sc(2)) };
@@ -274,7 +306,10 @@ namespace CDriveCleaner
         }
 
         // a line of the conversation, as plain text; where it starts (-1: it couldn't be written)
-        int Say(string who, string text, bool user)
+        int Say(string who, string text, bool user) { return Say(who, text, user, null, null); }
+
+        // before: said first (how the question was read); title: the answer's heading, in bold
+        int Say(string who, string text, bool user, string before, string title)
         {
             try
             {
@@ -286,6 +321,13 @@ namespace CDriveCleaner
                 talk.AppendText((talk.TextLength > 0 ? "\n" : "") + who + "\n");
                 talk.SelectionFont = talk.Font;
                 talk.SelectionColor = talk.ForeColor;
+                if (!string.IsNullOrEmpty(before)) talk.AppendText(before + "\n");
+                if (!string.IsNullOrEmpty(title))
+                {
+                    talk.SelectionFont = new Font(talk.Font, FontStyle.Bold);
+                    talk.AppendText(title + "\n");
+                    talk.SelectionFont = talk.Font;
+                }
                 talk.AppendText(text + "\n");
                 talk.SelectionStart = talk.TextLength; talk.ScrollToCaret();
                 return start;

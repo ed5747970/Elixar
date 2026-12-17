@@ -25,6 +25,10 @@ namespace CDriveCleaner
         public bool Found, OffTopic, Greeting;
         public double Score, Coverage;
         public HelpEntry Entry;                                    // the answer given (null when none fits)
+        public HelpEntry Runner; public double RunnerScore;        // the next best answer, and how well it fitted
+        public string Fixed = "";                                  // misspelt words read as others: "\"unistal\" as \"uninstall\""
+        public string Lead = "";                                   // said before the answer ("About ...: ")
+        public bool Live, Action, Clarify;                         // from this PC's facts / asked to do something / a question back
         public List<HelpEntry> Related = new List<HelpEntry>();   // the next best, for "see also" and for the local AI's context
     }
 
@@ -218,9 +222,24 @@ namespace CDriveCleaner
                 foreach (var x in ix) foreach (var w in x.W.Keys) { int n; df.TryGetValue(w, out n); df[w] = n + 1; }
                 var d = new Dictionary<string, double>();
                 foreach (var kv in df) d[kv.Key] = Math.Log(1.0 + ix.Count / (double)kv.Value);
+                // each stem as a word people read ("uninstal" -> "uninstall"), for "I read ... as ..."
+                var shown = new Dictionary<string, string>();
+                foreach (var e in Entries.Where(x => !x.FromGuide))
+                    foreach (var t in Regex.Split((e.Q + " " + e.A + " " + e.QHe + " " + e.AHe + " " + e.Keys + " " + e.KeysHe).ToLowerInvariant(), @"[^\p{L}\p{N}']+", RegexOptions.None, TimeSpan.FromSeconds(2)))
+                    {
+                        if (t.Length < 3) continue;
+                        var ws = Words(t); if (ws.Count != 1) continue;
+                        // the word itself before a synonym ("duplicate", not "same"); then the shortest
+                        string o; bool own = t.StartsWith(ws[0], StringComparison.Ordinal);
+                        if (!shown.TryGetValue(ws[0], out o)) { shown[ws[0]] = t; continue; }
+                        bool oOwn = o.StartsWith(ws[0], StringComparison.Ordinal);
+                        if (own && !oOwn || own == oOwn && t.Length < o.Length) shown[ws[0]] = t;
+                    }
+                display = shown;
                 idf = d; index = ix;
             }
         }
+        static Dictionary<string, string> display;
 
         public const double Enough = 0.34;   // below this, no written answer fits well enough to give
 
@@ -239,6 +258,7 @@ namespace CDriveCleaner
             }
             Build();
             var words = Words(q).Distinct().ToList();
+            words = Spell(words, q, r);
             bool self = Regex.IsMatch(q, @"elixar|אליקסר|אלקסר", RegexOptions.IgnoreCase, TimeSpan.FromMilliseconds(200));
             if (words.Count == 0 && self) return Give(r, Entries.First(e => e.Id == "what"), hebrew, 1.0, 1.0, new List<HelpEntry>());
             if (words.Count == 0) { r.OffTopic = true; r.Text = OffTopicText(hebrew); return r; }
@@ -272,7 +292,71 @@ namespace CDriveCleaner
                 r.Related = r.OffTopic ? new List<HelpEntry>() : scored.Take(3).Select(s => s.Key.E).ToList();
                 return r;
             }
+            var next = scored.Skip(1).FirstOrDefault(s => s.Key.E != scored[0].Key.E);
+            if (next.Key != null) { r.Runner = next.Key.E; r.RunnerScore = next.Value; }
             return Give(r, scored[0].Key.E, hebrew, scored[0].Value, cover, scored.Skip(1).Where(s => s.Value >= Enough / 2).Take(3).Select(s => s.Key.E).ToList());
+        }
+
+        // ---------- misspellings ----------
+        // A word none of the answers use, one or two letters away from one they do ("unistal", "dupliates", "שחזרו"): read as
+        // that word. Only words of 4 letters or more, starting with the same letter, and the closest (then the most common) wins.
+        static List<string> Spell(List<string> words, string q, HelpReply r)
+        {
+            if (idf == null) return words;
+            var fixedWords = new List<string>(); var said = new List<string>();
+            foreach (var w in words)
+            {
+                if (w.Length < 4 || idf.ContainsKey(w) || w.Any(char.IsDigit)) { fixedWords.Add(w); continue; }
+                int limit = w.Length >= 7 ? 2 : 1;
+                string best = null; int bestD = limit + 1; double bestIdf = double.MaxValue;
+                foreach (var kv in idf)
+                {
+                    string v = kv.Key;
+                    if (v.Length < 3 || v[0] != w[0] || Math.Abs(v.Length - w.Length) > limit) continue;
+                    int d = Distance(w, v, limit);
+                    if (d < bestD || d == bestD && kv.Value < bestIdf) { best = v; bestD = d; bestIdf = kv.Value; }
+                }
+                if (best != null && bestD <= limit)
+                {
+                    fixedWords.Add(best);
+                    string as_; if (display == null || !display.TryGetValue(best, out as_)) as_ = best;
+                    said.Add("\u201c" + Shown(w, q) + "\u201d " + (Regex.IsMatch(q, @"\p{IsHebrew}", RegexOptions.None, TimeSpan.FromMilliseconds(200)) ? "\u05db" : "as ") + "\u201c" + as_ + "\u201d");
+                }
+                else fixedWords.Add(w);
+            }
+            if (said.Count > 0) r.Fixed = string.Join(", ", said.Take(3));
+            return fixedWords.Distinct().ToList();
+        }
+
+        // the word as it was typed, for "I read ..." (the stem when it can't be found)
+        static string Shown(string stem, string q)
+        {
+            foreach (var t in Regex.Split(q.ToLowerInvariant(), @"[^\p{L}\p{N}']+", RegexOptions.None, TimeSpan.FromMilliseconds(200)))
+                if (t.Length > 0 && Words(t).Contains(stem)) return t;
+            return stem;
+        }
+
+        // Damerau-Levenshtein (a swap of two letters counts once), giving up past max
+        public static int Distance(string a, string b, int max)
+        {
+            int n = a.Length, m = b.Length;
+            if (Math.Abs(n - m) > max) return max + 1;
+            var d = new int[n + 1, m + 1];
+            for (int i = 0; i <= n; i++) d[i, 0] = i;
+            for (int j = 0; j <= m; j++) d[0, j] = j;
+            for (int i = 1; i <= n; i++)
+            {
+                int rowMin = int.MaxValue;
+                for (int j = 1; j <= m; j++)
+                {
+                    int cost = a[i - 1] == b[j - 1] ? 0 : 1;
+                    int v = Math.Min(Math.Min(d[i - 1, j] + 1, d[i, j - 1] + 1), d[i - 1, j - 1] + cost);
+                    if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) v = Math.Min(v, d[i - 2, j - 2] + 1);
+                    d[i, j] = v; if (v < rowMin) rowMin = v;
+                }
+                if (rowMin > max) return max + 1;
+            }
+            return d[n, m];
         }
 
         public const string SelfWord = "selfelixar";   // in Keys: an answer about Elixar itself (its updates, its safety...)

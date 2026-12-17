@@ -30,6 +30,7 @@ namespace CDriveCleaner
         readonly bool testMode;
         public event Action MeasureDone;
         ScanSnapshot lastScan;
+        DateTime? scannedAt;   // a scan finished in this session: the Cleaner's items have their sizes and groups
         readonly string snapFile;
         Label lblScan;
 
@@ -485,7 +486,8 @@ namespace CDriveCleaner
         public void OpenPotionseller()
         {
             if (potionseller != null && !potionseller.IsDisposed) { potionseller.Activate(); return; }
-            var f = new HelpChatForm(Font, Icon, GoToPage);
+            // Potionseller reads this PC's facts (the scan, the change log, Undo, the results) only when a question is about them
+            var f = new HelpChatForm(Font, Icon, GoToPage, need => HelpFacts.Gather(items, scannedAt, lastScan, need));
             potionseller = f;
             f.Shown += (o, e) => { Theme.Apply(f); Lang.Apply(f); };
             f.FormClosed += (o, e) => { if (potionseller == f) potionseller = null; };
@@ -1120,7 +1122,7 @@ namespace CDriveCleaner
                 else Log("No item changed by 1 MB or more.");
             }
 
-            lastScan = now;
+            lastScan = now; scannedAt = now.Time;
             if (snapFile != null) { try { now.Save(snapFile); } catch (Exception ex) { Log("Could not save the scan for next time: " + ex.Message); } }
         }
 
