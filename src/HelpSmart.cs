@@ -230,8 +230,13 @@ namespace CDriveCleaner
                                                    RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
         static readonly Regex SplitHe = new Regex(@"\?\s+|\s*,?\s+(?:וגם\s+|ו(?=(?:איך|מה|האם|למה|איפה|מתי|כמה|אפשר)))", RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
 
+        // the question as the chat takes it: at most HelpKb.MaxQuestion characters (these are public, and patterns over a huge
+        // text take long)
+        static string Limit(string s, bool lower) { s = s ?? ""; if (s.Length > HelpKb.MaxQuestion) s = s.Substring(0, HelpKb.MaxQuestion); return lower ? s.ToLowerInvariant() : s; }
+
         public static List<string> Split(string q)
         {
+            q = Limit(q, false);
             var l = new List<string>();
             try
             {
@@ -251,6 +256,7 @@ namespace CDriveCleaner
 
         public static bool FollowUp(string low)
         {
+            low = Limit(low, true);
             int n = low.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Length;
             if (n > 9) return false;
             return M(low, @"^(?:and|also|so|then|what about|how about|and what about)\b|\b(?:it|that|this|them|those|these|there)\b")
@@ -268,6 +274,7 @@ namespace CDriveCleaner
         // which of this PC's facts the question is about ("" when none)
         public static string Intent(string low)
         {
+            low = Limit(low, true);
             if (M(low, @"^how (?:do|can|should) i\b|^how to\b|^איך\s")) { if (!M(low, @"how (?:do|can) i (?:know|tell|see) how much|איך אני יודע כמה")) return ""; }
             if (M(low, @"\bhow much\b.*\b(?:can|could|should) (?:i|you|elixar|we)\b.*\b(?:free|clean|get back|save|remove|delete|recover)|\bhow much (?:space |room |storage )?(?:is )?(?:there )?to (?:free|clean)|\bwhat can (?:i|elixar|you) (?:free|clean)\b|\bhow much (?:junk|garbage|clutter)\b")
                 || M(low, @"כמה\s+(?:מקום\s+)?(?:אפשר|אני יכול|ניתן|אפשרי)\s+(?:לפנות|לנקות|לחסוך)|כמה זבל|מה אפשר לנקות אצלי|מה אפשר לפנות"))
@@ -305,6 +312,7 @@ namespace CDriveCleaner
         // "today", "yesterday", "this week"... : the days asked about (null: not said)
         public static Tuple<DateTime, DateTime, string> Range(string low)
         {
+            low = Limit(low, true);
             var today = DateTime.Now.Date;
             if (M(low, @"\btoday\b|היום")) return Tuple.Create(today, today.AddDays(1), H("today", "היום"));
             if (M(low, @"\byesterday\b|אתמול")) return Tuple.Create(today.AddDays(-1), today, H("yesterday", "אתמול"));

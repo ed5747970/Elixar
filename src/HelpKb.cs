@@ -276,7 +276,9 @@ namespace CDriveCleaner
                 scored.Add(new KeyValuePair<Indexed, double>(x, score));
                 covered[x] = hit / (double)words.Count;
             }
-            scored.Sort((a, b) => b.Value.CompareTo(a.Value));
+            // best first; equal scores keep the written answers' order (List.Sort isn't stable, and .NET and Mono broke ties
+            // differently: "is it safe?" got a different answer on Windows)
+            scored = scored.OrderByDescending(s => s.Value).ToList();
             // an answer must cover most of the question: "what's the weather tomorrow" shares one word with the Weather app
             // and is still not a question about Elixar
             double cover = scored.Count == 0 ? 0 : covered[scored[0].Key];
