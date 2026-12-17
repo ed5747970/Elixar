@@ -365,6 +365,8 @@ namespace CDriveCleaner
                 HelpSmart.Think("what did elixar delete yesterday", false, n => SampleFacts(), ctx);
                 var today = HelpSmart.Think("and today?", false, n => SampleFacts(), ctx);
                 if (shape(today) != "live" || !today.Parts[0].Text.StartsWith("Nothing today")) return "follow-up: and today -> " + today.Parts[0].Text;
+                HelpSmart.Think("how do I find duplicate files", false, n => SampleFacts(), ctx);
+                if (shape(HelpSmart.Think("and today?", false, n => SampleFacts(), ctx)) == "live") return "an old facts question was followed up after another topic";
                 // the written answers' own questions are answered, never asked back
                 foreach (bool he in new[] { false, true })
                     foreach (var e in HelpKb.Entries.Where(e => !e.FromGuide))

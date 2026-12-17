@@ -196,6 +196,7 @@ namespace CDriveCleaner
                 var ask = new HelpReply { Found = true, Clarify = true, Fixed = r.Fixed, Text = H("Do you mean one of these?", "התכוונתם לאחת מאלה?") };
                 return ask;
             }
+            if (r.Found && !r.Greeting) ctx.Intent = "";   // "...and today?" after this is not about the earlier facts question
             if (action && r.Found)
             {
                 r.Action = true;
