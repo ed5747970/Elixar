@@ -208,7 +208,7 @@ namespace CDriveCleaner
                         if (chat == null || !chat.Visible) return "the chat didn't open";
                         m.OpenPotionseller(); if (m.PotionsellerForTest != chat) return "a second chat";
                         // Elixar hands the chat this PC's real facts: the drive's free space
-                        chat.AskNow("how much space do I have left"); Pump(200);
+                        chat.AskNow("how much space do I have left"); PumpUntil(() => chat.Conversation.Contains(" free of "), 15000);
                         if (!chat.Conversation.Contains(" free of ") && !chat.Conversation.Contains("Type a question")) return "no live answer from Elixar's own facts";
                         m.Hide(); for (int i = 0; i < 20; i++) Application.DoEvents();
                         if (!chat.IsDisposed && chat.Visible) return "the chat stayed open while Elixar was hidden";
@@ -420,7 +420,7 @@ namespace CDriveCleaner
                     {
                         f.Show(); PumpUntil(() => f.AiOn, 20000);
                         if (!f.AiOn) return "AI not on";
-                        f.AskNow("how much space can I free?"); Pump(300);
+                        f.AskNow("how much space can I free?"); PumpUntil(() => f.Conversation.Contains("7.6 GB safe"), 15000);
                         if (aiCalls != 0) return "this PC's facts went to the AI";
                         if (!f.Conversation.Contains("7.6 GB safe")) return "no live answer";
                         var open = All(f).OfType<Button>().FirstOrDefault(b => b.Text == "Open Cleaner");
@@ -435,6 +435,33 @@ namespace CDriveCleaner
                     }
                 }
                 finally { HelpChatForm.ModelsForTest = keepM; HelpAi.PostForTest = keepP; Settings.Set("PotionsellerAi", keepAi); Settings.Set("PotionsellerAiAsked", keepAsked); }
+                return null;
+            });
+
+            Run(check, "Smart Potionseller reads this PC's facts in the background: the window keeps working while a long change log is read, and the answer comes after", () =>
+            {
+                var keepM = HelpChatForm.ModelsForTest; HelpChatForm.ModelsForTest = () => new List<string>();
+                try
+                {
+                    var gate = new System.Threading.ManualResetEvent(false); int reads = 0;
+                    using (var f = new HelpChatForm(new System.Drawing.Font("Arial", 9), null, p => { }, n => { System.Threading.Interlocked.Increment(ref reads); gate.WaitOne(20000); return SampleFacts(); }))
+                    {
+                        f.Show(); PumpUntil(() => f.Conversation.Length > 0, 10000);
+                        var sw = System.Diagnostics.Stopwatch.StartNew();
+                        f.AskNow("what did elixar delete yesterday");
+                        if (sw.ElapsedMilliseconds > 1000) return "the window waited for the facts";
+                        bool ticked = false; var tm = new Timer { Interval = 50 }; tm.Tick += (o, e) => ticked = true; tm.Start();
+                        PumpUntil(() => ticked && reads > 0, 5000); tm.Dispose();
+                        if (!ticked) return "the window stopped while thinking";
+                        f.AskNow("how do I find duplicate files");   // asked while busy: ignored, not mixed in
+                        gate.Set();
+                        if (!PumpUntil(() => f.Conversation.Contains("7 changes"), 15000)) return "no answer after the facts";
+                        if (f.Conversation.Contains("Duplicates")) return "a question asked while busy was answered";
+                        f.AskNow("how do I find duplicate files"); PumpUntil(() => f.Conversation.Contains("Duplicates"), 5000);
+                        if (!f.Conversation.Contains("Duplicates")) return "not free again after";
+                    }
+                }
+                finally { HelpChatForm.ModelsForTest = keepM; }
                 return null;
             });
 

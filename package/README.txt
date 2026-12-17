@@ -63,6 +63,12 @@ NEW IN 1.2.85
   Elixar's own guide, built in: nothing is sent anywhere. Questions
   that aren't about Elixar are politely refused. Six common questions
   are one click away, and "Questions" lists all 31 answers by topic.
+- It answers about this PC too: "How much space can I free?", "What
+  did Elixar delete yesterday?", "What's in Undo?", "What's my PC
+  health?" - from the last scan, Logs, Undo and the results. It only
+  reads them; the chat never changes anything. It also reads typos,
+  splits two-part questions, follows up on the last topic and asks
+  "do you mean...?" when a word could mean two things.
 - Optional: smarter answers from your own local AI (Ollama on this PC,
   127.0.0.1 only), off until you tick it and confirm. An AI answer is
   plain text, marked as AI, shown with the guide's own answer, and not

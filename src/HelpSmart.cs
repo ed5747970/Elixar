@@ -205,6 +205,23 @@ namespace CDriveCleaner
             return r;
         }
 
+        // will answering this read this PC's facts? (Then the window thinks in the background: a big change log takes a moment.)
+        public static bool MayNeedFacts(string question, HelpContext ctx)
+        {
+            try
+            {
+                string q = HelpKb.Clean(question);
+                foreach (var p in Split(q))
+                {
+                    string low = p.ToLowerInvariant();
+                    if (Intent(low).Length > 0) return true;
+                    if (ctx != null && ctx.Intent.Length > 0 && FollowUp(low) && Range(low) != null) return true;
+                }
+                return Intent(q.ToLowerInvariant()).Length > 0;
+            }
+            catch (Exception) { return true; }
+        }
+
         // ---------- reading the question ----------
 
         // "How do I free space, and is it safe?" -> two questions. Only at a question word, so "files and folders" stays whole.

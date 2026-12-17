@@ -160,7 +160,25 @@ namespace CDriveCleaner
             input.Clear();
             suggest.Visible = false;
             Say(H("You", "אתם"), q, true);
-            var turn = HelpSmart.Think(q, He, facts, ctx);
+            if (facts != null && HelpSmart.MayNeedFacts(q, ctx))
+            {
+                // this PC's facts are read in the background (a long change log takes a moment); the window stays free meanwhile
+                busy = true; btnAsk.Enabled = false; UseWaitCursor = true;
+                bool he = He;
+                Task.Factory.StartNew(() => HelpSmart.Think(q, he, facts, ctx)).ContinueWith(t => Post(() =>
+                {
+                    busy = false; btnAsk.Enabled = true; UseWaitCursor = false;
+                    var done = t.IsFaulted || t.Result == null ? new HelpTurn { Parts = { HelpKb.Answer(q, he) } } : t.Result;
+                    Answer(q, done);
+                    input.Focus();
+                }));
+                return;
+            }
+            Answer(q, HelpSmart.Think(q, He, facts, ctx));
+        }
+
+        void Answer(string q, HelpTurn turn)
+        {
             var reply = turn.Parts[0];
             // the local AI only for a plain question about how Elixar works: never for this PC's own facts (they stay out of it),
             // a question back, a greeting or something that isn't about Elixar
