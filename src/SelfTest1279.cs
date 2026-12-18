@@ -692,6 +692,8 @@ namespace CDriveCleaner
                     var ctx = new HelpContext();
                     HelpSmart.Think(x, false, f, ctx); HelpSmart.Think("what did elixar delete " + x, false, f, ctx); HelpSmart.Think("and " + x + "?", true, f, ctx);
                     HelpSmart.Split(x); HelpSmart.Intent(x.ToLowerInvariant()); HelpKb.Distance(x, "uninstall", 2);
+                    HelpSmart.Think("why is my pc slow " + x, false, f, ctx); HelpSmart.Think("what starts with windows " + x, true, f, ctx); HelpSmart.Tip(f("tip"), false);
+                    HelpWin.Find(x); HelpWin.FindItem(x); HelpSmart.Think("what is " + x, false, f, ctx);
                 })),
                 Tuple.Create("Linux Docker", "tool", (Action<string>)(x => LxSystem.ParseDf(x))),
                 Tuple.Create("e-mail sign-in request", "http", (Action<string>)(x => GoogleAuth.ParseQuery(x))),

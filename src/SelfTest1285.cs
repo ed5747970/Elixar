@@ -467,6 +467,102 @@ namespace CDriveCleaner
                 return null;
             });
 
+            Run(check, "Smarter Potionseller: 'why is my PC slow?' and 'what should I do?' from this PC's facts, the biggest programs, what starts with Windows, Windows' own files and every Cleaner item, in English and Hebrew", () =>
+            {
+                bool keepW = Catalog.WindowsOnLinux; Catalog.WindowsOnLinux = true; HelpWin.ResetForTest();
+                try
+                {
+                    Func<HelpTurn, string> shape = t => string.Join("+", t.Parts.Select(p => p.Clarify ? "ASK" : p.OffTopic ? "OFF" : p.Entry != null ? (p.Action ? "act:" : "") + p.Entry.Id : (p.Action ? "act:" : "") + (p.Live ? "live:" : "w:") + p.Title));
+                    var cases = new[] {
+                        "en|why is my pc so slow|live:Why it may be slow", "en|my computer is laggy|live:Why", "en|how do i speed up my pc|live:Why", "en|how do i free up memory|live:Why",
+                        "en|what should i do|live:What I'd do first", "en|any tips?|live:What I'd do", "en|is everything ok with my pc|live:What I'd do",
+                        "en|which apps take the most space|live:Your biggest programs", "en|what slows my startup|live:What starts with Windows",
+                        "en|how many apps start with windows|live:What starts", "en|how do I stop programs from starting with Windows?|startup",
+                        "en|what is hiberfil.sys|w:Hibernation file", "en|can i delete pagefile.sys|w:Page file", "en|is it safe to delete the appdata folder|w:AppData",
+                        "en|what is System Volume Information|w:System Volume Information", "en|delete the inetpub folder|act:w:inetpub", "en|can i delete windows.old|windows-old",
+                        "en|how do i update windows|w:Windows Update:", "en|are windows update downloads safe to delete|w:Windows Update downloads",
+                        "en|what are delivery optimization files|w:Delivery Optimization cache: Safe", "en|is it safe to clear the dns cache|w:DNS cache: Worth a look",
+                        "en|should i empty the recycle bin|w:Recycle Bin", "en|clean chrome cache|act:w:Chrome cache", "en|spotify cache?|w:Spotify cache",
+                        "en|can i delete the nuget packages|w:NuGet global packages", "en|what's the weather|OFF", "en|tell me the news|OFF",
+                        "en|how do i free up space on c|free-space", "en|What is safe to clean?|safe",
+                        "he|\u05dc\u05de\u05d4 \u05d4\u05de\u05d7\u05e9\u05d1 \u05e9\u05dc\u05d9 \u05db\u05dc \u05db\u05da \u05d0\u05d9\u05d8\u05d9|live:",
+                        "he|\u05de\u05d4 \u05d6\u05d4 hiberfil.sys|w:",
+                        "he|\u05d4\u05d0\u05dd \u05d1\u05d8\u05d5\u05d7 \u05dc\u05de\u05d7\u05d5\u05e7 \u05d0\u05ea \u05d4\u05de\u05d8\u05de\u05d5\u05df \u05e9\u05dc \u05db\u05e8\u05d5\u05dd|w:",
+                        "he|\u05de\u05d4 \u05de\u05d6\u05d2 \u05d4\u05d0\u05d5\u05d5\u05d9\u05e8 \u05de\u05d7\u05e8|OFF" };
+                    foreach (var c in cases)
+                    {
+                        var x = c.Split('|'); bool he = x[0] == "he";
+                        var t = HelpSmart.Think(x[1], he, n => RichFacts(), new HelpContext());
+                        if (!shape(t).StartsWith(x[2])) return x[1] + " -> " + shape(t) + " (want " + x[2] + ")";
+                        if (he && !t.Parts[0].Text.Any(ch => ch >= '\u05d0' && ch <= '\u05ea')) return x[1] + ": not in Hebrew";
+                    }
+                    // the advisor: most important first, each step with its page
+                    var slow = HelpSmart.Think("why is my pc so slow", false, n => RichFacts(), new HelpContext()).Parts[0];
+                    var lines = slow.Text.Split('\n');
+                    if (!lines[0].StartsWith("1. C: is almost full") || !slow.Text.Contains("Memory is 91% used") || !slow.Text.Contains("Microsoft Teams +4.1 s")) return "slow: " + slow.Text;
+                    if (slow.Page != "cleaner" || !slow.MorePages.Contains("tools")) return "slow pages: " + slow.Page + "," + string.Join(",", slow.MorePages);
+                    var adv = HelpSmart.Think("what should i do", false, n => RichFacts(), new HelpContext()).Parts[0].Text;
+                    if (!adv.Contains("virus definitions are 21 days old")) return "advice misses PC health's finding: " + adv;
+                    // a fine PC: says so, doesn't invent work
+                    var fine = new HelpFacts { Drive = "C:", Free = 300L << 30, Total = 500L << 30, ScanTime = DateTime.Now.AddDays(-2), ScanHasGroups = true, Report = new HealthReport { Total = 96, Facts = new HealthFacts() } };
+                    var ok = HelpSmart.Think("what should i do", false, n => fine, new HelpContext()).Parts[0].Text;
+                    if (!ok.StartsWith("Nothing needs your attention") || !ok.Contains("96 of 100")) return "fine PC: " + ok;
+                    // the opening tip: only for a real problem
+                    var tip = HelpSmart.Tip(RichFacts(), false);
+                    if (tip == null || !tip.Item1.StartsWith("C: is 96% full") || tip.Item2 != "How much space can I free?") return "tip: " + (tip == null ? "none" : tip.Item1);
+                    if (HelpSmart.Tip(fine, false) != null) return "a tip on a fine PC";
+                    // names from this PC (a start-up entry, a crash's app) are plain, short text
+                    var odd = RichFacts(); odd.Startup.Add(new StartupEntry { Name = "Ev\u202eil" + new string('x', 400), Enabled = true });
+                    var st = HelpSmart.Think("what starts with windows", false, n => odd, new HelpContext()).Parts[0].Text;
+                    if (st.Contains('\u202e') || st.Split('\n').Any(l => l.Length > 700)) return "odd start-up name shown";
+                    // every Windows file answer is in both languages, and every Cleaner item can be found by its own name
+                    foreach (var w in HelpWin.Things.Where(w => w.Curated.Length == 0))
+                        if (w.Text.Length == 0 || !w.TextHe.Any(ch => ch >= '\u05d0' && ch <= '\u05ea') || w.NameHe.Length == 0) return "Windows file " + w.Id;
+                    foreach (var it in HelpWin.Items())
+                    {
+                        var f2 = HelpWin.FindItem("what is " + it.Name);
+                        if (f2 == null) return "item not found by its name: " + it.Name;
+                    }
+                }
+                finally { Catalog.WindowsOnLinux = keepW; HelpWin.ResetForTest(); }
+                return null;
+            });
+
+            Run(check, "Smarter Potionseller in the window: one tip when it opens (only for a real problem, never after a question), and the advisor's steps each get their page's button", () =>
+            {
+                var keepM = HelpChatForm.ModelsForTest; HelpChatForm.ModelsForTest = () => new List<string>();
+                bool keepW = Catalog.WindowsOnLinux; Catalog.WindowsOnLinux = true; HelpWin.ResetForTest();
+                try
+                {
+                    using (var f = new HelpChatForm(new System.Drawing.Font("Arial", 9), null, p => { }, n => RichFacts()))
+                    {
+                        f.Show();
+                        if (!PumpUntil(() => f.Conversation.Contains("96% full"), 15000)) return "no tip";
+                        if (!All(f).OfType<LinkLabel>().Any(l => l.Text == "How much space can I free?")) return "no tip question";
+                        f.AskNow("why is my pc so slow?");
+                        if (!PumpUntil(() => f.Conversation.Contains("Why it may be slow"), 15000)) return "no advice";
+                        var buttons = All(f).OfType<Button>().Select(b => b.Text).ToList();
+                        if (!buttons.Contains("Open Cleaner") || !buttons.Contains("Open Tools")) return "buttons: " + string.Join(",", buttons);
+                    }
+                    var fine = new HelpFacts { Drive = "C:", Free = 300L << 30, Total = 500L << 30 };
+                    using (var f = new HelpChatForm(new System.Drawing.Font("Arial", 9), null, p => { }, n => fine))
+                    {
+                        f.Show(); PumpUntil(() => f.Conversation.Length > 0, 10000); Pump(500);
+                        if (f.Conversation.Contains("full")) return "a tip on a fine PC";
+                    }
+                    var gate = new System.Threading.ManualResetEvent(false);
+                    using (var f = new HelpChatForm(new System.Drawing.Font("Arial", 9), null, p => { }, n => { if (n == "tip") gate.WaitOne(10000); return RichFacts(); }))
+                    {
+                        f.Show(); PumpUntil(() => f.Conversation.Length > 0, 10000);
+                        f.AskNow("how do I find duplicate files"); Pump(200);
+                        gate.Set(); Pump(800);
+                        if (f.Conversation.Contains("96% full")) return "a late tip came after a question";
+                    }
+                }
+                finally { HelpChatForm.ModelsForTest = keepM; Catalog.WindowsOnLinux = keepW; HelpWin.ResetForTest(); }
+                return null;
+            });
+
             Run(check, "Potionseller chat window: off-topic questions never reach the AI, an AI answer adds no buttons or links (only Elixar's own answers do), and Open goes to real pages only", () =>
             {
                 int aiCalls = 0; string pageAsked = null;
@@ -544,10 +640,31 @@ namespace CDriveCleaner
             return f;
         }
 
+        // a PC with problems: C: 96% full, memory 91% used, 9 start-up apps, PC health's findings
+        public static HelpFacts RichFacts()
+        {
+            var f = SampleFacts(); f.Free = 9L << 30;
+            var hr = new HealthReport { Total = 61, Facts = new HealthFacts { RamLoad = 91 } };
+            hr.Facts.TopMemory.Add(Tuple.Create("Chrome", 2300L << 20)); hr.Facts.TopMemory.Add(Tuple.Create("Teams", 1100L << 20));
+            hr.Facts.Startup = new StartupImpactData(); hr.Facts.Startup.Boots.Add(new BootTime { Ms = 48000 });
+            hr.Facts.Startup.Apps["Teams.exe"] = new AppImpact { File = "Teams.exe", Friendly = "Microsoft Teams", Times = 3, TotalMs = 12300 };
+            hr.Facts.Startup.Apps["OneDrive.exe"] = new AppImpact { File = "OneDrive.exe", Friendly = "OneDrive", Times = 3, TotalMs = 5100 };
+            hr.Items.Add(new HFind { Area = "Security", Title = "Windows Defender's virus definitions are 21 days old", Detail = "Update them in Windows Security.", Level = HLevel.Bad, Penalty = 20 });
+            f.Report = hr;
+            foreach (var n in new[] { "Teams", "OneDrive", "Spotify", "Steam", "Discord", "Zoom", "Adobe Updater", "Epic Games", "NVIDIA" }) f.Startup.Add(new StartupEntry { Name = n, Enabled = true });
+            f.StartupKnown = true;
+            f.Apps.Add(new AppEntry { Name = "Call of Duty", ReportedBytes = 120L << 30 }); f.Apps.Add(new AppEntry { Name = "Visual Studio 2022", ReportedBytes = 34L << 30 });
+            return f;
+        }
+
         // the same, with odd text wherever a name from this PC goes
         public static HelpFacts OddFacts(string x)
         {
-            var f = SampleFacts(); x = x ?? "";
+            var f = RichFacts(); x = x ?? "";
+            f.Report.Items.Add(new HFind { Area = "Speed", Title = x, Detail = x, Level = HLevel.Bad, Penalty = 30 });
+            f.Report.Facts.TopMemory.Insert(0, Tuple.Create(x, 5L << 30));
+            f.Report.Facts.Startup.Apps[x] = new AppImpact { File = x, Friendly = x, Times = 1, TotalMs = 9000 };
+            f.Startup.Add(new StartupEntry { Name = x, Enabled = true }); f.Apps.Add(new AppEntry { Name = x, ReportedBytes = 999L << 30 });
             f.Items.Add(new HelpScanItem { Name = x, Size = 5L << 30, Tier = Tier.Safe, TierKnown = true });
             f.Changes.Add(new ChangeLog.Entry { Time = DateTime.Now.Date.AddDays(-1).AddHours(15).ToString("s"), Kind = "Startup", Section = x, Detail = "Startup: turned off " + x });
             f.Changes.Add(new ChangeLog.Entry { Time = x, Kind = x, Section = x, Detail = x });

@@ -29,6 +29,7 @@ namespace CDriveCleaner
         public string Fixed = "";                                  // misspelt words read as others: "\"unistal\" as \"uninstall\""
         public string Lead = "";                                   // said before the answer ("About ...: ")
         public bool Live, Action, Clarify;                         // from this PC's facts / asked to do something / a question back
+        public List<string> MorePages = new List<string>();        // more pages to open (the advisor's steps each have one)
         public List<HelpEntry> Related = new List<HelpEntry>();   // the next best, for "see also" and for the local AI's context
     }
 
@@ -113,7 +114,10 @@ namespace CDriveCleaner
             {"safe","safe"},{"dangerous","safe"},{"risk","safe"},{"secure","secur"},{"security","secur"},{"privacy","privat"},{"private","privat"},
             {"log","logs"},{"history","logs"},{"changes","logs"},{"shortcut","keyboard"},{"keys","keyboard"},{"hotkey","keyboard"},
             {"ollama","ai"},{"lmstudio","ai"},{"model","ai"},{"models","ai"},{"llm","ai"},
-            {"boot","startup"},{"boots","startup"},{"slow","startup"},{"slowly","startup"},{"twice","duplicat"},{"same","duplicat"},
+            {"boot","startup"},{"boots","startup"},{"slow","startup"},{"slowly","startup"},{"laggy","startup"},{"sluggish","startup"},{"lag","startup"},
+            {"garbage","clean"},{"clutter","clean"},{"rubbish","clean"},{"trash","recycl"},{"bin","recycl"},{"pic","file"},{"pics","file"},
+            {"video","file"},{"videos","file"},{"document","file"},{"documents","file"},{"uninstalling","uninstal"},{"getting","get"},
+            {"תקוע","startup"},{"נתקע","startup"},{"איטיות","startup"},{"פח","recycl"},{"אשפה","recycl"},{"מסמכים","file"},{"סרטונים","file"},{"וידאו","file"},{"twice","duplicat"},{"same","duplicat"},
             {"identical","duplicat"},{"duplicate","duplicat"},{"duplicates","duplicat"},{"photo","file"},{"photos","file"},{"picture","file"},
             {"pictures","file"},{"collect","send"},{"collects","send"},{"share","send"},{"upload","send"},{"inbox","email"},{"mailbox","email"},
             {"איטי","startup"},{"איטית","startup"},{"כפולים","duplicat"},{"כפול","duplicat"},{"זהים","duplicat"},{"תמונות","file"},{"תמונה","file"},

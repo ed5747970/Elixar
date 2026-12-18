@@ -487,7 +487,7 @@ namespace CDriveCleaner
         {
             if (potionseller != null && !potionseller.IsDisposed) { potionseller.Activate(); return; }
             // Potionseller reads this PC's facts (the scan, the change log, Undo, the results) only when a question is about them
-            var f = new HelpChatForm(Font, Icon, GoToPage, need => HelpFacts.Gather(items, scannedAt, lastScan, need));
+            var f = new HelpChatForm(Font, Icon, GoToPage, need => HelpFacts.Gather(items, scannedAt, lastScan, need, healthNow != null && healthNow.Facts != null ? healthNow : null));
             potionseller = f;
             f.Shown += (o, e) => { Theme.Apply(f); Lang.Apply(f); };
             f.FormClosed += (o, e) => { if (potionseller == f) potionseller = null; };

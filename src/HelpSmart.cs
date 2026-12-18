@@ -26,11 +26,17 @@ namespace CDriveCleaner
         public int Health = -1; public DateTime? HealthAt;
         public string Version = "";
         public DateTime Now = DateTime.Now;
+        public HealthReport Report;                                  // the Dashboard's last full check (its findings), null when none yet
+        public List<AppEntry> Apps = new List<AppEntry>();           // installed programs
+        public List<StartupEntry> Startup = new List<StartupEntry>(); // what starts with Windows
+        public bool StartupKnown;
 
         // what a question needs ("" or null: everything); each part on its own, so one that can't be read leaves the rest
-        public static HelpFacts Gather(IEnumerable<CleanItem> scanned, DateTime? scannedAt, ScanSnapshot saved, string need)
+        public static HelpFacts Gather(IEnumerable<CleanItem> scanned, DateTime? scannedAt, ScanSnapshot saved, string need) { return Gather(scanned, scannedAt, saved, need, null); }
+        public static HelpFacts Gather(IEnumerable<CleanItem> scanned, DateTime? scannedAt, ScanSnapshot saved, string need, HealthReport health)
         {
             var f = new HelpFacts();
+            f.Report = health;
             Func<string[], bool> wants = ns => string.IsNullOrEmpty(need) || ns.Contains(need);
             try
             {
@@ -38,7 +44,7 @@ namespace CDriveCleaner
                 f.Drive = Win.IsWindows ? "C:" : "/"; f.Free = d.AvailableFreeSpace; f.Total = d.TotalSize;
             }
             catch { }
-            if (wants(new[] { "space", "can-free", "biggest", "last-scan" })) try
+            if (wants(new[] { "space", "can-free", "biggest", "last-scan", "advice", "slow", "item", "tip" })) try
             {
                 if (scannedAt.HasValue && scanned != null)
                 {
@@ -53,6 +59,8 @@ namespace CDriveCleaner
                 }
             }
             catch { }
+            if (wants(new[] { "apps" }) && Win.IsWindows) try { f.Apps = AppsData.ReadInstalled() ?? new List<AppEntry>(); } catch { }
+            if (wants(new[] { "startup-now", "advice", "slow" }) && Win.IsWindows) try { f.Startup = StartupApps.Read(false) ?? new List<StartupEntry>(); f.StartupKnown = true; } catch { }
             if (wants(new[] { "freed", "faster", "health" })) try { f.Results = CDriveCleaner.Results.Read(); } catch { }
             if (wants(new[] { "changes", "last-scan" })) try { f.Changes = ChangeLog.Read() ?? new List<ChangeLog.Entry>(); } catch { }
             if (wants(new[] { "undo" })) try { f.Undo = Quarantine.List() ?? new List<UndoBatch>(); } catch { }
@@ -175,6 +183,37 @@ namespace CDriveCleaner
 
             // asked to do something: the chat only explains, so the way to do it
             bool action = Action(low);
+            string doLead = H("I can't do that from the chat: I only read and explain, so nothing changes without you seeing it first. Here's how:\n",
+                              "את זה אני לא יכול לעשות מהצ'אט: אני רק קורא ומסביר, כדי ששום דבר לא ישתנה בלי שתראו קודם. ככה עושים את זה:\n");
+
+            // a Windows file or folder ("What is hiberfil.sys?"), unless a written answer covers it
+            var thing = HelpWin.Find(low);
+            if (thing != null && thing.Curated.Length == 0)
+            {
+                ctx.Intent = "";
+                var w = new HelpReply { Found = true, Score = 1, Coverage = 1, Page = thing.Page,
+                                        Title = (hebrew ? thing.NameHe : thing.Name) + ": " + HelpWin.VerdictWords(thing.Verdict, hebrew),
+                                        Text = hebrew ? thing.TextHe : thing.Text };
+                if (action) { w.Action = true; w.Lead = doLead; }
+                return w;
+            }
+            // one of the Cleaner's items ("Are Delivery Optimization files safe to delete?")
+            if (thing == null && (ItemAsk(low) || action || HelpKb.Words(q).Count <= 3 && !M(low, @"^how\b|^איך\s")))
+            {
+                var it = HelpWin.FindItem(q);
+                if (it != null && it.Curated.Length == 0)
+                {
+                    ctx.Intent = "";
+                    var ir = ItemReply(it, facts("item"));
+                    if (action) { ir.Action = true; ir.Lead = doLead; }
+                    return ir;
+                }
+            }
+
+            // everyday questions that only share a word with Elixar's answers ("what's the weather?" vs the Weather app)
+            if (M(low, @"\b(?:weather|forecast|news today|today's news|stock price|recipe|joke|poem|lyrics|football|soccer|basketball|president|capital of|horoscope)\b|מזג (?:ה)?אוויר|תחזית|חדשות היום|בדיחה|מתכון|כדורגל|שיר על")
+                && !M(low, @"\b(?:app|apps|remove|uninstall|delete|elixar|widget|copilot)\b|אפליקצי|להסיר|למחוק|הסרה"))
+                return new HelpReply { OffTopic = true, Text = HelpKb.OffTopicText(hebrew) };
 
             var r = HelpKb.Answer(q, hebrew);
             // a follow-up ("is it safe?", "how do I undo it?") is read with the last topic
@@ -197,12 +236,7 @@ namespace CDriveCleaner
                 return ask;
             }
             if (r.Found && !r.Greeting) ctx.Intent = "";   // "...and today?" after this is not about the earlier facts question
-            if (action && r.Found)
-            {
-                r.Action = true;
-                r.Lead = H("I can't do that from the chat: I only read and explain, so nothing changes without you seeing it first. Here's how:\n",
-                           "את זה אני לא יכול לעשות מהצ'אט: אני רק קורא ומסביר, כדי ששום דבר לא ישתנה בלי שתראו קודם. ככה עושים את זה:\n");
-            }
+            if (action && r.Found) { r.Action = true; r.Lead = doLead; }
             return r;
         }
 
@@ -216,6 +250,7 @@ namespace CDriveCleaner
                 {
                     string low = p.ToLowerInvariant();
                     if (Intent(low).Length > 0) return true;
+                    if (HelpWin.Find(low) == null && (ItemAsk(low) || Action(low) || HelpKb.Words(p).Count <= 3 && !M(low, @"^how\b|^איך\s")) && HelpWin.FindItem(p) != null) return true;   // its size in the last scan
                     if (ctx != null && ctx.Intent.Length > 0 && FollowUp(low) && Range(low) != null) return true;
                 }
                 return Intent(q.ToLowerInvariant()).Length > 0;
@@ -275,7 +310,24 @@ namespace CDriveCleaner
         public static string Intent(string low)
         {
             low = Limit(low, true);
-            if (M(low, @"^how (?:do|can|should) i\b|^how to\b|^איך\s")) { if (!M(low, @"how (?:do|can) i (?:know|tell|see) how much|איך אני יודע כמה")) return ""; }
+            if (M(low, @"^how (?:do|can|should) i\b|^how to\b|^איך\s"))
+            {
+                // "how do I speed up my PC?" is asking for advice about this PC; other how-to questions are about Elixar
+                if (M(low, @"\bfree (?:up )?(?:some )?(?:memory|ram)\b|\b(?:speed up|make) (?:my |this |the )?(?:pc|computer|laptop)\b|\bmake (?:my |this |the )?(?:pc|computer|laptop) (?:run |work )?faster\b|(?:להאיץ|לזרז|לשפר) את (?:ה)?מחשב|שהמחשב (?:יהיה|יעבוד|ירוץ) מהר")) return "slow";
+                if (!M(low, @"how (?:do|can) i (?:know|tell|see) how much|איך אני יודע כמה")) return "";
+            }
+            if (M(low, @"\bwhy is (?:my |this |the )?(?:pc|computer|laptop|windows)\b.*\b(?:slow|laggy|sluggish|stuck|freez\w*|hang\w*|lag\w*|crawl\w*)|\b(?:pc|computer|laptop|windows) (?:is |runs |feels |got |gets |getting |keeps )?(?:so |very |really |too |super )?(?:slow|laggy|sluggish|stuck|freez\w*|hang\w*|lagging|crawling)\b|\bspeed up (?:my |this |the )?(?:pc|computer|laptop)\b|\b(?:memory|ram) (?:is |usage is )?(?:full|so high|too high|always full|maxed)\b|\bfree (?:up )?(?:some )?(?:memory|ram)\b")
+                || M(low, @"למה (?:ה)?מחשב (?:שלי )?(?:כל כך |ממש )?(?:איטי|תקוע|נתקע|כבד)|(?:ה)?מחשב (?:שלי )?(?:איטי|תקוע|נתקע|כבד|נתקע כל הזמן)|(?:להאיץ|לזרז) את (?:ה)?מחשב|(?:ה)?זיכרון (?:מלא|תמיד מלא)|לפנות (?:את )?(?:ה)?זיכרון"))
+                return "slow";
+            if (M(low, @"\bwhat should i (?:do|clean|fix|check|start with)\b|\b(?:any|got any|give me|some) (?:tips|advice|suggestions|recommendations)\b|\bwhat (?:do|would) you (?:recommend|suggest)\b|\bwhat (?:needs|need) (?:fixing|attention|to be fixed)\b|\bis (?:everything|my (?:pc|computer|laptop)) (?:ok|okay|alright|all right|fine)\b|\bcheck (?:my |this )?(?:pc|computer|laptop)\b|\bwhere (?:do|should) i start\b|\bwhat(?:'s| is) wrong with (?:my |this )?(?:pc|computer|laptop)\b")
+                || M(low, @"מה (?:כדאי|צריך|מומלץ)(?: לי)? (?:לעשות|לנקות|לתקן|לבדוק)|מה (?:אתה |את )?ממליצ|יש (?:לך )?(?:המלצות|טיפים|עצות)|הכל (?:בסדר|תקין)(?: עם)? (?:ה)?מחשב|(?:תבדוק|בדוק) את (?:ה)?מחשב|מאיפה (?:להתחיל|מתחילים)|מה לא בסדר (?:עם )?(?:ה)?מחשב"))
+                return "advice";
+            if (M(low, @"\b(?:which|what) (?:apps|programs|software|applications)\b.*\b(?:space|room|storage|most|biggest|largest)\b|\b(?:biggest|largest|heaviest) (?:apps|programs|applications|software)\b|\bhow many (?:apps|programs) (?:do i have|are installed|have i got)\b")
+                || M(low, @"(?:אילו|איזה|אלו) (?:אפליקציות|תוכנות)\b.*(?:מקום|הכי)|(?:ה)?(?:אפליקציות|תוכנות) (?:ה)?הכי (?:גדולות|כבדות)|כמה (?:אפליקציות|תוכנות) (?:יש לי|מותקנות)"))
+                return "apps";
+            if (M(low, @"\bwhat (?:slows|is slowing|makes) (?:down )?(?:my |the )?(?:startup|start-?up|boot)\b|\bwhat slows (?:my |the )?(?:pc|computer) (?:down )?(?:at|on|when) (?:startup|start|boot)|\b(?:which|what) (?:apps|programs) (?:start|run|open|launch|load) (?:with|at|when|on) (?:windows|startup|boot|start)|\bhow many (?:apps|programs) (?:start|run|open|launch|load)\b|\bslowest (?:startup|start-?up|boot) (?:apps|programs|items)\b|\bhow long (?:does|did) (?:my |the )?(?:pc|computer|laptop|windows|it) take to (?:start|boot)|\bwhat starts (?:with|when) windows\b|\bwhat(?:'s| is) in (?:my )?startup\b")
+                || M(low, @"מה מאט את (?:ה)?(?:הפעלה|עלייה|אתחול)|(?:אילו|איזה|אלו) (?:אפליקציות|תוכנות) עולות|כמה (?:אפליקציות|תוכנות) עולות|כמה זמן (?:לוקח )?(?:ל)?(?:מחשב|Windows) (?:לעלות|עולה)|מה עולה עם Windows"))
+                return "startup-now";
             if (M(low, @"\bhow much\b.*\b(?:can|could|should) (?:i|you|elixar|we)\b.*\b(?:free|clean|get back|save|remove|delete|recover)|\bhow much (?:space |room |storage )?(?:is )?(?:there )?to (?:free|clean)|\bwhat can (?:i|elixar|you) (?:free|clean)\b|\bhow much (?:junk|garbage|clutter)\b")
                 || M(low, @"כמה\s+(?:מקום\s+)?(?:אפשר|אני יכול|ניתן|אפשרי)\s+(?:לפנות|לנקות|לחסוך)|כמה זבל|מה אפשר לנקות אצלי|מה אפשר לפנות"))
                 return "can-free";
@@ -294,7 +346,7 @@ namespace CDriveCleaner
             if (M(low, @"\bwhat(?:'s| is) in (?:the )?undo\b|\bwhat can i (?:still )?(?:get back|restore|undo|bring back)\b|\bcan i still (?:get|bring) .*back\b|\bhow long (?:until|before|till)\b.*\b(?:gone|deleted|permanent|for good)\b|\bhow many days\b.*\bundo\b")
                 || M(low, @"מה יש ב(?:ביטול|שחזור|undo)|מה (?:אני יכול|אפשר) (?:עוד )?(?:לשחזר|להחזיר)|אפשר עוד להחזיר|עוד כמה ימים"))
                 return "undo";
-            if (M(low, @"\b(?:what(?:'s| is)|how(?:'s| is)) (?:my|the) (?:pc|computer|laptop)(?:'s)? health\b|\bmy (?:pc|computer)(?:'s)? health\b|\bhealth score\b|\bis my (?:pc|computer|laptop) (?:healthy|ok|okay|fine|in good shape)\b")
+            if (M(low, @"\b(?:what(?:'s| is)|how(?:'s| is)) (?:my|the) (?:pc|computer|laptop)(?:'s)? health\b|\bmy (?:pc|computer)(?:'s)? health\b|\bhealth score\b|\bis my (?:pc|computer|laptop) (?:healthy|in good shape)\b")
                 || M(low, @"(?:מה|איך)\s+(?:ה)?(?:מצב|בריאות|ציון)\s+(?:של\s+)?(?:ה)?מחשב|ציון הבריאות|המחשב (?:שלי )?(?:תקין|בריא|בסדר)"))
                 return "health";
             if (M(low, @"\bwhen did (?:i|you|elixar|we) (?:last )?(?:scan|clean|check)\b|\b(?:last|latest) (?:scan|clean)\b|\bwhen was the last (?:scan|clean)\b")
@@ -318,6 +370,131 @@ namespace CDriveCleaner
             if (M(low, @"\byesterday\b|אתמול")) return Tuple.Create(today.AddDays(-1), today, H("yesterday", "אתמול"));
             if (M(low, @"\b(?:this|last|past) week\b|\blast 7 days\b|השבוע|בשבוע האחרון")) return Tuple.Create(today.AddDays(-6), today.AddDays(1), H("in the last 7 days", "בשבוע האחרון"));
             if (M(low, @"\b(?:this|last|past) month\b|\blast 30 days\b|החודש|בחודש האחרון")) return Tuple.Create(today.AddDays(-29), today.AddDays(1), H("in the last 30 days", "בחודש האחרון"));
+            return null;
+        }
+
+        // a question about what something is, or whether it's safe ("what are...", "is it safe to...", "can I delete...")
+        static bool ItemAsk(string low)
+        {
+            return M(low, @"^(?:what|whats|what's)\b|\bis (?:it |this |that )?(?:safe|ok|okay|alright)\b|\bsafe to\b|\b(?:can|should|may|could) i (?:delete|clean|remove|empty|clear|erase|get rid of|wipe)\b|\bwhat happens (?:if|when)\b|\bwhy (?:is|are|does|do)\b|\bdo i need\b|\bwhat (?:does|do)\b|\bwhat for\b|\bwhat(?:'s| is) in\b")
+                || M(low, @"^מה\s|בטוח (?:למחוק|לנקות|להסיר)|(?:אפשר|מותר|כדאי) (?:למחוק|לנקות|להסיר|לרוקן)|מה (?:יקרה|קורה) אם|(?:אני )?צריך את|למה (?:זה|הם|הן)");
+        }
+
+        static HelpReply ItemReply(HelpWin.ItemInfo it, HelpFacts f)
+        {
+            string name = He && it.NameHe.Length > 0 ? it.NameHe : it.Name, info = He && it.InfoHe.Length > 0 ? it.InfoHe : it.Info;
+            string tier = it.Tier == Tier.Safe ? H("Safe to clean", "בטוח לנקות") : it.Tier == Tier.Review ? H("Worth a look first (Review)", "כדאי לבדוק קודם (לסקירה)") : H("Careful (Caution)", "בזהירות (זהירות)");
+            var r = new HelpReply { Found = true, Score = 1, Coverage = 1, Page = "cleaner", Title = name + ": " + tier, Text = info };
+            var size = f == null ? null : f.Items.FirstOrDefault(i => i.Name == it.Name);
+            if (size != null && size.Size > 0 && f.ScanTime.HasValue)
+                r.Text += "\n" + H("Your last scan (" + When(f.ScanTime.Value, f.Now) + ") found " + Fs.Fmt(size.Size) + " of it.", "הסריקה האחרונה (" + When(f.ScanTime.Value, f.Now) + ") מצאה ממנו " + Fs.Fmt(size.Size) + ".");
+            r.Text += "\n" + H("To clean it, tick it in the Cleaner and click \"Clean selected\".", "כדי לנקות, סמנו אותו במנקה ולחצו \"נקה את המסומנים\".");
+            return r;
+        }
+
+        // ---------- the advisor: what to do first on this PC ----------
+
+        class Step { public int Weight; public string Text, Page = ""; }
+
+        static HelpReply Advise(HelpFacts f, bool slow)
+        {
+            var steps = new List<Step>();
+            double pct = f.Total > 0 && f.Free >= 0 ? 100.0 * f.Free / f.Total : -1;
+            string safeLine = SafeFound(f);
+            if (pct >= 0 && pct < 10)
+                steps.Add(new Step { Weight = 100, Page = "cleaner", Text = H(f.Drive + " is almost full: only " + Fs.Fmt(f.Free) + " free. ", "ב-" + f.Drive + " כמעט אין מקום: רק " + Fs.Fmt(f.Free) + " פנויים. ")
+                    + (safeLine.Length > 0 ? safeLine : H("Scan in the Cleaner to see what can go.", "סרקו במנקה כדי לראות מה אפשר לפנות.")) });
+            else if (pct >= 0 && pct < 20)
+                steps.Add(new Step { Weight = slow ? 45 : 55, Page = "cleaner", Text = H(f.Drive + " is getting full (" + Fs.Fmt(f.Free) + " free). ", "ב-" + f.Drive + " מתחיל להיגמר המקום (" + Fs.Fmt(f.Free) + " פנויים). ")
+                    + (safeLine.Length > 0 ? safeLine : H("A scan in the Cleaner shows what can go.", "סריקה במנקה תראה מה אפשר לפנות.")) });
+
+            var hr = f.Report;
+            if (hr != null)
+            {
+                var speedAreas = new[] { "Speed", "Space", "Stability" };
+                foreach (var x in hr.Items.Where(i => !i.Ignored && (i.Level == HLevel.Warn || i.Level == HLevel.Bad) && (!slow || speedAreas.Contains(i.Area)))
+                                          .OrderByDescending(i => (i.Level == HLevel.Bad ? 1000 : 0) + i.Penalty).Take(4))
+                {
+                    string t = NameText.Plain(Lang.T(x.Title ?? ""));
+                    if (t.Length == 0) continue;
+                    string d = NameText.Plain(Lang.T(x.Detail ?? "")); if (d.Length > 160) d = d.Substring(0, 157) + "...";
+                    steps.Add(new Step { Weight = (x.Level == HLevel.Bad ? 80 : 40) + Math.Min(20, x.Penalty), Page = x.Area == "Speed" && x.Act == HAct.Startup ? "tools" : "dashboard",
+                                         Text = t + (d.Length > 0 ? ": " + d : "") });
+                }
+                if (slow && hr.Facts != null && hr.Facts.RamLoad >= 85 && !hr.Items.Any(i => i.Act == HAct.Memory && !i.Ignored && i.Level >= HLevel.Warn))
+                {
+                    var top = hr.Facts.TopMemory.Take(2).Select(m => Cut(NameText.Plain(m.Item1)) + " (" + Fs.Fmt(m.Item2) + ")").ToList();
+                    steps.Add(new Step { Weight = 70, Text = H("Memory is " + hr.Facts.RamLoad + "% used" + (top.Count > 0 ? ", mostly " + string.Join(" and ", top) : "") + ". Closing apps you aren't using helps; if it's always this full, more memory is the real fix.",
+                                                               "הזיכרון בשימוש של " + hr.Facts.RamLoad + "%" + (top.Count > 0 ? ", בעיקר " + string.Join(" ו-", top) : "") + ". סגירת אפליקציות שלא בשימוש עוזרת; אם הוא תמיד מלא כך, יותר זיכרון הוא הפתרון האמיתי.") });
+                }
+                if (hr.Facts != null && hr.Facts.RestartPending && !hr.Items.Any(i => i.Act == HAct.Restart))
+                    steps.Add(new Step { Weight = 45, Text = H("Windows is waiting for a restart to finish updates: restart when you can.", "Windows מחכה להפעלה מחדש כדי לסיים עדכונים: הפעילו מחדש כשנוח.") });
+            }
+
+            var on = f.Startup.Where(s => s.Enabled && !s.Missing).ToList();
+            if (on.Count >= 8 || slow && on.Count >= 5)
+            {
+                string slowest = StartupSlowest(f, 2);
+                steps.Add(new Step { Weight = slow ? 65 : 35, Page = "tools", Text = H(on.Count + " apps start with Windows" + (slowest.Length > 0 ? " (slowest: " + slowest + ")" : "") + ". Turning off the ones you don't need makes Windows start faster: Tools > Startup.",
+                                                                                     on.Count + " אפליקציות עולות עם Windows" + (slowest.Length > 0 ? " (האיטיות: " + slowest + ")" : "") + ". כיבוי מה שלא צריך מזרז את עליית Windows: כלים > הפעלה.") });
+            }
+            if (!f.ScanTime.HasValue || (f.Now - f.ScanTime.Value).TotalDays > 30)
+                steps.Add(new Step { Weight = 20, Page = "cleaner", Text = f.ScanTime.HasValue ? H("Your last scan was " + (int)(f.Now - f.ScanTime.Value).TotalDays + " days ago: scan again to see what's built up.", "הסריקה האחרונה הייתה לפני " + (int)(f.Now - f.ScanTime.Value).TotalDays + " ימים: סרקו שוב כדי לראות מה הצטבר.")
+                                                                                               : H("Run a first scan in the Cleaner: it shows what can go, and nothing is removed until you choose.", "הריצו סריקה ראשונה במנקה: היא מראה מה אפשר לפנות, ושום דבר לא נמחק עד שתבחרו.") });
+
+            var r = new HelpReply { Found = true, Live = true, Score = 1, Coverage = 1 };
+            r.Title = slow ? H("Why it may be slow, and what to do", "למה הוא עשוי להיות איטי, ומה לעשות") : H("What I'd do first on this PC", "מה הייתי עושה קודם במחשב הזה");
+            var pick = steps.OrderByDescending(s => s.Weight).Take(3).ToList();
+            if (pick.Count == 0)
+            {
+                r.Text = H("Nothing needs your attention right now", "שום דבר לא דורש טיפול כרגע")
+                       + (pct >= 0 ? H(": " + f.Drive + " has " + Fs.Fmt(f.Free) + " free", ": ב-" + f.Drive + " פנויים " + Fs.Fmt(f.Free)) : "")
+                       + (hr != null && hr.Total >= 0 ? H(" and PC health is " + hr.Total + " of 100", " ובריאות המחשב היא " + hr.Total + " מתוך 100") : "") + ".";
+                if (slow) r.Text += "\n" + H("If it still feels slow, Tools > Startup shows what starts with Windows, and the Dashboard's PC health shows memory and crashes.", "אם הוא עדיין מרגיש איטי, כלים > הפעלה מראה מה עולה עם Windows, ובריאות המחשב בלוח הבקרה מראה זיכרון וקריסות.");
+            }
+            else r.Text = string.Join("\n", pick.Select((s, i) => (i + 1) + ". " + s.Text));
+            if (hr == null) r.Text += "\n" + H("(PC health hasn't checked this PC yet in this session: the Dashboard does, and then I can say more.)", "(בריאות המחשב עוד לא בדקה את המחשב בהפעלה הזו: לוח הבקרה עושה את זה, ואז אוכל לומר יותר.)");
+            var pages = pick.Select(s => s.Page).Where(p => p.Length > 0).Distinct().ToList();
+            if (pages.Count == 0) pages.Add("dashboard");
+            r.Page = pages[0]; r.MorePages = pages.Skip(1).ToList();
+            return r;
+        }
+
+        // "9.4 GB is safe to clean, mostly ..." from the last scan ("" when there's no scan with groups)
+        static string SafeFound(HelpFacts f)
+        {
+            if (!f.ScanTime.HasValue || f.Items.Count == 0 || !f.ScanHasGroups) return "";
+            var safe = f.Items.Where(i => i.Tier == Tier.Safe).OrderByDescending(i => i.Size).ToList();
+            if (safe.Count == 0) return "";
+            return H("Your scan found " + Fs.Fmt(safe.Sum(i => i.Size)) + " safe to clean, mostly " + N(safe[0].Name) + ".", "הסריקה מצאה " + Fs.Fmt(safe.Sum(i => i.Size)) + " שבטוח לנקות, בעיקר " + N(safe[0].Name) + ".");
+        }
+
+        // the start-up apps that add the most time, from PC health's reading of Windows' own measurements
+        static string StartupSlowest(HelpFacts f, int n)
+        {
+            var d = f.Report == null || f.Report.Facts == null ? null : f.Report.Facts.Startup;
+            if (d == null || d.Apps.Count == 0) return "";
+            return string.Join(", ", d.Apps.Values.Where(a => a.Times > 0 && a.AvgMs >= 500).OrderByDescending(a => a.AvgMs).Take(n)
+                                       .Select(a => Cut(NameText.Plain(a.Friendly.Length > 0 ? a.Friendly : a.File)) + " +" + (a.AvgMs / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + H(" s", " שנ'")));
+        }
+
+        // ---------- speaking up first: one tip when the chat opens, only for a real problem ----------
+        public static Tuple<string, string> Tip(HelpFacts f, bool hebrew)
+        {
+            He = hebrew;
+            if (f == null) return null;
+            double pct = f.Total > 0 && f.Free >= 0 ? 100.0 * f.Free / f.Total : -1;
+            if (pct >= 0 && pct < 10)
+                return Tuple.Create(H(f.Drive + " is " + (100 - pct).ToString("0", CultureInfo.InvariantCulture) + "% full (" + Fs.Fmt(f.Free) + " free). Want to see what can go?",
+                                      "הכונן " + f.Drive + " מלא ב-" + (100 - pct).ToString("0", CultureInfo.InvariantCulture) + "% (" + Fs.Fmt(f.Free) + " פנויים). רוצים לראות מה אפשר לפנות?"),
+                                    H("How much space can I free?", "כמה מקום אפשר לפנות?"));
+            var bad = f.Report == null ? 0 : f.Report.Items.Count(i => !i.Ignored && i.Level == HLevel.Bad);
+            if (bad > 0)
+                return Tuple.Create(H("PC health found " + (bad == 1 ? "1 thing" : bad + " things") + " that need attention.", "בריאות המחשב מצאה " + (bad == 1 ? "דבר אחד" : bad + " דברים") + " שדורשים טיפול."),
+                                    H("What should I do?", "מה כדאי לי לעשות?"));
+            if (pct >= 0 && pct < 15)
+                return Tuple.Create(H(f.Drive + " is getting full (" + Fs.Fmt(f.Free) + " free). Want to see what can go?", "ב-" + f.Drive + " מתחיל להיגמר המקום (" + Fs.Fmt(f.Free) + " פנויים). רוצים לראות מה אפשר לפנות?"),
+                                    H("How much space can I free?", "כמה מקום אפשר לפנות?"));
             return null;
         }
 
@@ -484,6 +661,51 @@ namespace CDriveCleaner
                         else if (s.BootBefore > 0) r.Text = H("Not by much yet: starts take about " + s.BootAfter.ToString("0", CultureInfo.InvariantCulture) + " s now, " + s.BootBefore.ToString("0", CultureInfo.InvariantCulture) + " s before.",
                                                               "עדיין לא בהרבה: עלייה לוקחת עכשיו כ-" + s.BootAfter.ToString("0", CultureInfo.InvariantCulture) + " שניות, לעומת " + s.BootBefore.ToString("0", CultureInfo.InvariantCulture) + " לפני.");
                         else r.Text = H("Too early to tell: I need a few more starts of Windows to compare.", "מוקדם מדי לדעת: צריך עוד כמה הפעלות של Windows כדי להשוות.");
+                        r.Page = "tools";
+                    }
+                    return r;
+
+                case "advice": return Advise(f, false);
+                case "slow": return Advise(f, true);
+
+                case "apps":
+                    {
+                        var apps = (f.Apps ?? new List<AppEntry>()).Where(a => a.Size > 0 && !string.IsNullOrEmpty(a.Name)).OrderByDescending(a => a.Size).ToList();
+                        if (apps.Count == 0)
+                        {
+                            r.Title = H("Your programs", "התוכנות שלכם");
+                            r.Text = H("Apps lists every program on this PC with its size and when you last used it; sort by size to see the biggest. Uninstall runs the program's own uninstaller.",
+                                       "'אפליקציות' מציג כל תוכנה במחשב עם הגודל שלה ומתי השתמשתם בה לאחרונה; מיינו לפי גודל כדי לראות את הגדולות. הסרה מריצה את מסיר ההתקנה של התוכנה עצמה.");
+                            r.Page = "apps"; return r;
+                        }
+                        r.Title = H("Your biggest programs", "התוכנות הגדולות שלכם");
+                        r.Text = H(f.Apps.Count + " programs are installed. The biggest:", "מותקנות " + f.Apps.Count + " תוכנות. הגדולות:") + "\n"
+                               + string.Join("\n", apps.Take(5).Select(a => "• " + Cut(NameText.Plain(a.Name)) + ": " + Fs.Fmt(a.Size)))
+                               + "\n" + H("Apps shows them all, with when you last used each one; Uninstall runs the program's own uninstaller.", "'אפליקציות' מציג את כולן, עם מתי השתמשתם בכל אחת לאחרונה; הסרה מריצה את מסיר ההתקנה של התוכנה עצמה.");
+                        r.Page = "apps";
+                    }
+                    return r;
+
+                case "startup-now":
+                    {
+                        if (!f.StartupKnown)
+                        {
+                            r.Title = H("What starts with Windows", "מה עולה עם Windows");
+                            r.Text = H("Tools > Startup lists every app that starts with Windows, how much time each one adds, and how long the last start took. Turn off the ones you don't need (they can be turned back on).",
+                                       "כלים > הפעלה מציג כל אפליקציה שעולה עם Windows, כמה זמן כל אחת מוסיפה, וכמה זמן לקחה העלייה האחרונה. כבו את מה שלא צריך (אפשר להדליק שוב).");
+                            r.Page = "tools"; return r;
+                        }
+                        var on = f.Startup.Where(s => s.Enabled && !s.Missing).ToList();
+                        r.Title = H("What starts with Windows", "מה עולה עם Windows");
+                        r.Text = on.Count == 0 ? H("Nothing extra starts with Windows: that's as quick as it gets.", "שום דבר נוסף לא עולה עם Windows: זה הכי מהיר שאפשר.")
+                                               : H(on.Count + (on.Count == 1 ? " app starts" : " apps start") + " with Windows: ", on.Count + " אפליקציות עולות עם Windows: ")
+                                                 + string.Join(", ", on.Take(8).Select(s => Cut(NameText.Plain(s.Name)))) + (on.Count > 8 ? H(" and " + (on.Count - 8) + " more", " ועוד " + (on.Count - 8)) : "") + ".";
+                        string slowest = StartupSlowest(f, 3);
+                        if (slowest.Length > 0) r.Text += "\n" + H("The ones that add the most time: ", "אלה שמוסיפות הכי הרבה זמן: ") + slowest + ".";
+                        var boots = f.Report == null || f.Report.Facts == null || f.Report.Facts.Startup == null ? null : f.Report.Facts.Startup.Boots;
+                        if (boots != null && boots.Count > 0)
+                            r.Text += "\n" + H("The last start took " + (boots[0].Ms / 1000.0).ToString("0", CultureInfo.InvariantCulture) + " s.", "העלייה האחרונה לקחה " + (boots[0].Ms / 1000.0).ToString("0", CultureInfo.InvariantCulture) + " שניות.");
+                        if (on.Count > 0) r.Text += "\n" + H("Tools > Startup turns off the ones you don't need (and can turn them back on).", "כלים > הפעלה מכבה את מה שלא צריך (ואפשר להדליק שוב).");
                         r.Page = "tools";
                     }
                     return r;

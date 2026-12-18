@@ -107,7 +107,7 @@ namespace CDriveCleaner
                 if (talk.TextLength == 0)
                     Say("Potionseller", H("Welcome, traveller! Ask me anything about Elixar: how to free space, what's safe to clean, how to get files back...",
                                           "ברוכים הבאים! שאלו אותי כל דבר על Elixar: איך לפנות מקום, מה בטוח לנקות, איך להחזיר קבצים..."), false);
-                input.Focus(); ProbeOllama();
+                input.Focus(); ProbeOllama(); SpeakUp();
             }));
         }
 
@@ -158,7 +158,7 @@ namespace CDriveCleaner
             string q = HelpKb.Clean(question);
             if (q.Length == 0) return;
             input.Clear();
-            suggest.Visible = false;
+            suggest.Visible = false; asked = true;
             Say(H("You", "אתם"), q, true);
             if (facts != null && HelpSmart.MayNeedFacts(q, ctx))
             {
@@ -271,7 +271,7 @@ namespace CDriveCleaner
         {
             actions.SuspendLayout();
             foreach (Control c in actions.Controls.Cast<Control>().ToList()) { actions.Controls.Remove(c); c.Dispose(); }
-            foreach (var page in parts.Select(p => p.Page).Where(p => p.Length > 0).Distinct())
+            foreach (var page in parts.SelectMany(p => new[] { p.Page }.Concat(p.MorePages)).Where(p => !string.IsNullOrEmpty(p)).Distinct())
             {
                 if (goToPage == null || PageName(page) == null) continue;
                 var b = new Button { Text = H("Open ", "פתח את ") + PageName(page), AutoSize = true, Margin = new Padding(Sc(2)) };
@@ -359,6 +359,22 @@ namespace CDriveCleaner
         [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
 
         public void PostForTest(Action a) { Post(a); }
+
+        // one tip when the chat opens, only for a real problem (C: almost full, PC health found something bad); read in the
+        // background, said only if nothing has been asked yet
+        void SpeakUp()
+        {
+            if (facts == null) return;
+            bool he = He;
+            Task.Factory.StartNew(() => { try { return HelpSmart.Tip(facts("tip"), he); } catch { return null; } }).ContinueWith(t => Post(() =>
+            {
+                var tip = t.IsFaulted ? null : t.Result;
+                if (tip == null || busy || asked) return;
+                Say("Potionseller", tip.Item1, false);
+                ShowActions(new List<HelpReply>(), new List<string> { tip.Item2 });
+            }));
+        }
+        bool asked;   // a question has been asked: a late tip isn't put after its answer
         void Post(Action a)
         {
             // checked again when it runs: the window may have closed in between
