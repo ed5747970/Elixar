@@ -152,6 +152,7 @@ namespace CDriveCleaner
         public static WinThing Find(string q)
         {
             if (string.IsNullOrEmpty(q)) return null;
+            if (q.Length > HelpKb.MaxQuestion) q = q.Substring(0, HelpKb.MaxQuestion);   // as the chat takes a question
             foreach (var t in Things)
             {
                 try { if (t.Rx.IsMatch(q)) return t; }
@@ -226,6 +227,7 @@ namespace CDriveCleaner
         public static ItemInfo FindItem(string q)
         {
             q = q ?? "";
+            if (q.Length > HelpKb.MaxQuestion) q = q.Substring(0, HelpKb.MaxQuestion);
             foreach (var n in HeNames) if (q.IndexOf(n[0], StringComparison.Ordinal) >= 0) q = q.Replace(n[0], " " + n[1] + " ");
             var words = new HashSet<string>(HelpKb.Words(q));
             if (words.Count == 0) return null;

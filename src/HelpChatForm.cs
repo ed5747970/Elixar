@@ -366,7 +366,11 @@ namespace CDriveCleaner
         {
             if (facts == null) return;
             bool he = He;
-            Task.Factory.StartNew(() => { try { return HelpSmart.Tip(facts("tip"), he); } catch { return null; } }).ContinueWith(t => Post(() =>
+            Task.Factory.StartNew(() =>
+            {
+                try { HelpWin.Items(); } catch { }   // the Cleaner's list, ready before the first question about an item
+                try { return HelpSmart.Tip(facts("tip"), he); } catch { return null; }
+            }).ContinueWith(t => Post(() =>
             {
                 var tip = t.IsFaulted ? null : t.Result;
                 if (tip == null || busy || asked) return;
