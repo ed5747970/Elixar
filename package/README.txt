@@ -63,7 +63,9 @@ NEW IN 1.2.86
   http://), gives a phone number, tells you to turn off your antivirus
   or firewall, or mentions gift cards, bitcoin, credit cards or
   remote-control apps - what tech-support scams say.
-- The chat no longer uses up a Windows font handle for every answer.
+- The chat no longer uses up a Windows font handle for every answer,
+  and a background job that fails as the chat closes leaves no error
+  behind (found by a new stress test that clicks through it at random).
 
 NEW IN 1.2.85
 - Potionseller chat (footer link, Guide menu or Shift+F1): ask about

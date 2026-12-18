@@ -543,6 +543,27 @@ namespace CDriveCleaner
                 return null;
             });
 
+            Run(check, "Potionseller chat: a background job that fails while the window closes leaves no unread error behind (.NET would report it later, out of nowhere)", () =>
+            {
+                var keepM = HelpChatForm.ModelsForTest; int unseen = 0;
+                EventHandler<System.Threading.Tasks.UnobservedTaskExceptionEventArgs> h = (o, e) => { if (e.Exception.ToString().Contains("probe failed on purpose")) { unseen++; e.SetObserved(); } };
+                System.Threading.Tasks.TaskScheduler.UnobservedTaskException += h;
+                try
+                {
+                    HelpChatForm.ModelsForTest = () => { System.Threading.Thread.Sleep(150); throw new InvalidOperationException("probe failed on purpose"); };
+                    for (int i = 0; i < 3; i++)
+                    {
+                        var f = new HelpChatForm(new System.Drawing.Font("Arial", 9), null, p => { });
+                        f.Show(); Pump(60); f.Close(); f.Dispose();
+                    }
+                    Pump(600);
+                    for (int i = 0; i < 3; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); Pump(50); }
+                    if (unseen > 0) return unseen + " errors left unread";
+                }
+                finally { HelpChatForm.ModelsForTest = keepM; System.Threading.Tasks.TaskScheduler.UnobservedTaskException -= h; }
+                return null;
+            });
+
             Run(check, "Potionseller chat window: off-topic questions never reach the AI, an AI answer adds no buttons or links (only Elixar's own answers do), and Open goes to real pages only", () =>
             {
                 int aiCalls = 0; string pageAsked = null;

@@ -120,7 +120,7 @@ namespace CDriveCleaner
         {
             // the policy (Policy manager, or the organization's) can turn the local AI off: then no connection at all, not even the check
             if (!Policy.Allowed("ai.local")) { aiNote.Text = Lang.T("The local AI is turned off by the policy; answers come from Elixar's guide."); return; }
-            Task.Factory.StartNew(() => ModelsForTest != null ? ModelsForTest() : HelpAi.Models(1500)).ContinueWith(t => Post(() =>
+            Task.Factory.StartNew(() => ModelsForTest != null ? ModelsForTest() : HelpAi.Models(1500)).ContinueWith(t => Seen(t, () =>
             {
                 var models = t.IsFaulted || t.Result == null ? new List<string>() : t.Result;
                 if (models.Count == 0) { aiNote.Text = Lang.T("Want smarter answers? Install Ollama with a model, then open this chat again."); return; }
@@ -165,7 +165,7 @@ namespace CDriveCleaner
                 // this PC's facts are read in the background (a long change log takes a moment); the window stays free meanwhile
                 busy = true; btnAsk.Enabled = false; UseWaitCursor = true;
                 bool he = He;
-                Task.Factory.StartNew(() => HelpSmart.Think(q, he, facts, ctx)).ContinueWith(t => Post(() =>
+                Task.Factory.StartNew(() => HelpSmart.Think(q, he, facts, ctx)).ContinueWith(t => Seen(t, () =>
                 {
                     busy = false; btnAsk.Enabled = true; UseWaitCursor = false;
                     var done = t.IsFaulted || t.Result == null ? new HelpTurn { Parts = { HelpKb.Answer(q, he) } } : t.Result;
@@ -191,7 +191,7 @@ namespace CDriveCleaner
             context.AddRange(reply.Related);
             int mark = Say("Potionseller", H("Brewing an answer with " + model + "...", "מבשל תשובה עם " + model + "..."), false);
             bool he = He;
-            Task.Factory.StartNew(() => HelpAi.Ask(model, q, he, context, 120000)).ContinueWith(t => Post(() =>
+            Task.Factory.StartNew(() => HelpAi.Ask(model, q, he, context, 120000)).ContinueWith(t => Seen(t, () =>
             {
                 busy = false; btnAsk.Enabled = true; UseWaitCursor = false;
                 // the "brewing" line goes (only if it's still where it was: the conversation may have been trimmed meanwhile)
@@ -380,7 +380,7 @@ namespace CDriveCleaner
             {
                 try { HelpWin.Items(); } catch { }   // the Cleaner's list, ready before the first question about an item
                 try { return HelpSmart.Tip(facts("tip"), he); } catch { return null; }
-            }).ContinueWith(t => Post(() =>
+            }).ContinueWith(t => Seen(t, () =>
             {
                 var tip = t.IsFaulted ? null : t.Result;
                 if (tip == null || busy || asked) return;
@@ -389,6 +389,9 @@ namespace CDriveCleaner
             }));
         }
         bool asked;   // a question has been asked: a late tip isn't put after its answer
+        // a background job's result goes to the window; its error is always looked at, even when the window has closed (a task
+        // whose error nobody reads is reported by .NET later, out of nowhere)
+        void Seen(Task t, Action a) { if (t.IsFaulted) { var e = t.Exception; } Post(a); }
         void Post(Action a)
         {
             // checked again when it runs: the window may have closed in between
