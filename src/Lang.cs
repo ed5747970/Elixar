@@ -58,6 +58,22 @@ namespace CDriveCleaner
             return s;
         }
 
+        // the Hebrew of a whole text, whatever the window's language ("" when there's none): Potionseller matches Hebrew names
+        public static string HeOf(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            Dictionary<string, string> t;
+            lock (tableGate)
+            {
+                if (!tables.TryGetValue("he", out t))
+                {
+                    building = new List<Tuple<Regex, Func<Match, string>>>();
+                    t = BuildHebrew(); patterns["he"] = building; tables["he"] = t;
+                }
+            }
+            string v; return t.TryGetValue(s, out v) || t.TryGetValue(s.Trim(), out v) ? v : "";
+        }
+
         // emails are written in the window's language (Hebrew or English)
         public static string MailT(string s) { return Hebrew ? T(s) : s; }
 

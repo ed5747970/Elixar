@@ -30,6 +30,7 @@ namespace CDriveCleaner
         readonly bool testMode;
         public event Action MeasureDone;
         ScanSnapshot lastScan;
+        DateTime? scannedAt;   // a scan finished in this session: the Cleaner's items have their sizes and groups
         readonly string snapFile;
         Label lblScan;
 
@@ -335,8 +336,12 @@ namespace CDriveCleaner
             footer.Controls.Add(footRow);
             footer.Resize += (o, e) => footRow.Location = new Point(Math.Max(0, (footer.Width - footRow.Width) / 2), 0);
             footRow.SizeChanged += (o, e) => footRow.Location = new Point(Math.Max(0, (footer.Width - footRow.Width) / 2), 0);
+            var lnkChat = footLink("Potionseller chat");
+            footRow.Controls.Add(footText("   \u00b7   ")); footRow.Controls.Add(lnkChat);
+            lnkChat.LinkClicked += (o, e) => OpenPotionseller();
             var guideMenu = new ContextMenuStrip();
             guideMenu.Items.Add("Open the user guide (F1)", null, (o, e) => OpenGuide());
+            guideMenu.Items.Add("Ask the Potionseller (Shift+F1)", null, (o, e) => OpenPotionseller());
             guideMenu.Items.Add("Save a copy of the guide...", null, (o, e) => SaveGuide());
             lnkGuide.LinkClicked += (o, e) => guideMenu.Show(lnkGuide, new Point(0, -guideMenu.PreferredSize.Height));
             lnkVerify.LinkClicked += (o, e) => { using (var f = new IntegrityForm(s)) { f.Shown += (o2, e2) => { Theme.Apply(f); Lang.Apply(f); }; f.ShowDialog(this); } };
@@ -356,6 +361,7 @@ namespace CDriveCleaner
             KeyPreview = true;
             KeyDown += (o, e) =>
             {
+                if (e.KeyCode == Keys.F1 && e.Shift) { e.Handled = true; OpenPotionseller(); return; }
                 if (e.KeyCode == Keys.F1) { e.Handled = true; OpenGuide(); return; }
                 if (e.KeyCode != Keys.F5) return;
                 e.Handled = true;
@@ -473,6 +479,52 @@ namespace CDriveCleaner
                     Close();
                 }));
             }));
+        }
+
+        // Potionseller chat: answers about Elixar from its own guide (HelpChatForm); one window at a time
+        HelpChatForm potionseller;
+        public void OpenPotionseller()
+        {
+            if (potionseller != null && !potionseller.IsDisposed) { potionseller.Activate(); return; }
+            // Potionseller reads this PC's facts (the scan, the change log, Undo, the results) only when a question is about them
+            var f = new HelpChatForm(Font, Icon, GoToPage, need => HelpFacts.Gather(items, scannedAt, lastScan, need, healthNow != null && healthNow.Facts != null ? healthNow : null));
+            potionseller = f;
+            f.Shown += (o, e) => { Theme.Apply(f); Lang.Apply(f); };
+            f.FormClosed += (o, e) => { if (potionseller == f) potionseller = null; };
+            f.Show(this);
+            if (!chatFollows) { chatFollows = true; VisibleChanged += (o, e) => { if (!Visible) ClosePotionseller(); }; }
+        }
+        bool chatFollows;
+
+        // Elixar went to the icon next to the clock (opening it again asks for the PIN when one is set): the chat goes with it,
+        // so nobody at the PC reads or carries on the conversation in the meantime
+        public void ClosePotionseller()
+        {
+            var f = potionseller;
+            if (f != null && !f.IsDisposed) try { f.Close(); } catch { }
+            potionseller = null;
+        }
+        public HelpChatForm PotionsellerForTest { get { return potionseller; } }
+
+        // opens one of the top pages by its name (Potionseller's "Open ..." buttons); a page this PC doesn't show: nothing
+        public void GoToPage(string page)
+        {
+            TabPage p = null;
+            switch (page)
+            {
+                case "dashboard": p = pageDash; break;
+                case "cleaner": p = pageClean; break;
+                case "apps": p = pageApps; break;
+                case "tools": p = pageTools; break;
+                case "phone": p = pagePhone; break;
+                case "email": p = pageEmail; break;
+                case "automation": p = pageAuto; break;
+                case "settings": p = pageSettings; break;
+                case "logs": p = pageLogs; break;
+                case "policy": p = pagePolicy; break;
+            }
+            if (!Visible) return;   // hidden next to the clock: only the tray icon (with the PIN) brings Elixar back
+            if (p != null && tabs.TabPages.Contains(p)) { tabs.SelectedTab = p; Activate(); }
         }
 
         public void OpenGuide()
@@ -1070,7 +1122,7 @@ namespace CDriveCleaner
                 else Log("No item changed by 1 MB or more.");
             }
 
-            lastScan = now;
+            lastScan = now; scannedAt = now.Time;
             if (snapFile != null) { try { now.Save(snapFile); } catch (Exception ex) { Log("Could not save the scan for next time: " + ex.Message); } }
         }
 
