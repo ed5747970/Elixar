@@ -71,6 +71,8 @@ namespace CDriveCleaner
                             t = WebUtility.HtmlDecode(t);
                         }
                         catch { t = ""; }
+                        // with Elixar's own written answers (in English and Hebrew): Hebrew AI answers are checked against those
+                        try { t += " " + string.Join(" ", Entries.Where(e => !e.FromGuide).Select(e => e.A + " " + e.AHe)); } catch { }
                         try { guidePlain = HelpAi.Squash(t); } catch { guidePlain = ""; }   // then every command or address counts as not in the guide
                     }
                     return guidePlain;

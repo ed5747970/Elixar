@@ -334,7 +334,7 @@ namespace CDriveCleaner
                 if (talk.TextLength > MaxTalk) { talk.ReadOnly = false; talk.Select(0, talk.TextLength - MaxTalk / 2); talk.SelectedText = ""; talk.ReadOnly = true; }
                 int start = talk.TextLength + (talk.TextLength > 0 ? 1 : 0);
                 talk.SelectionStart = talk.TextLength; talk.SelectionLength = 0;
-                talk.SelectionFont = new Font(talk.Font, FontStyle.Bold);
+                talk.SelectionFont = Bold;
                 talk.SelectionColor = Theme.MapFore(user ? Color.FromArgb(0, 102, 170) : Color.FromArgb(91, 76, 196));   // readable in the dark theme too
                 talk.AppendText((talk.TextLength > 0 ? "\n" : "") + who + "\n");
                 talk.SelectionFont = talk.Font;
@@ -342,7 +342,7 @@ namespace CDriveCleaner
                 if (!string.IsNullOrEmpty(before)) talk.AppendText(before + "\n");
                 if (!string.IsNullOrEmpty(title))
                 {
-                    talk.SelectionFont = new Font(talk.Font, FontStyle.Bold);
+                    talk.SelectionFont = Bold;
                     talk.AppendText(title + "\n");
                     talk.SelectionFont = talk.Font;
                 }
@@ -354,6 +354,16 @@ namespace CDriveCleaner
         }
 
         public string Conversation { get { return talk.Text; } }
+
+        // one bold font for every name and heading (a new one each time used up a Windows font handle per answer)
+        Font bold;
+        Font Bold { get { return bold ?? (bold = new Font(talk.Font, FontStyle.Bold)); } }
+        public int BoldFontsForTest { get { return bold == null ? 0 : 1; } }
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);   // the conversation first, then its font
+            if (disposing && bold != null) { bold.Dispose(); bold = null; }
+        }
 
         public static string InputHint { get { return H("Ask about Elixar, e.g. \"How do I free up space on C:?\"", "שאלו על Elixar, למשל: \"איך מפנים מקום בכונן C?\""); } }
         [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);

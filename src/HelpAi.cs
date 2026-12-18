@@ -126,6 +126,16 @@ namespace CDriveCleaner
         static readonly Regex Risky = new Regex(
             // web addresses and network paths: always checked
             @"(?<x>(?:https?://|www\.|ftp://|\\\\[A-Za-z0-9])\S*)|" +
+            // a site's name without http:// ("go to elixar-fix.com"): common internet endings only, so Elixar.exe or hiberfil.sys aren't sites
+            @"(?<x>\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:com|net|org|io|co|info|biz|ru|cn|xyz|top|site|online|app|dev|me|tk|ml|ga|cf|gq|ly|to|us|uk|de|il|in|cc|ws|pw|club|shop|store|live|link|click|support|help|tech|pro|cloud|space|website|world|fun)\b(?:/\S*)?)|" +
+            // a phone number ("call support at ..."): Elixar's guide has none (digits counted below)
+            @"(?<p>\+?\(?\d[\d \t().-]{7,}\d)|" +
+            // telling you to turn off protection, or asking for money, cards or remote access: what tech-support scams say
+            // (allowed only right after "never", "don't"...: the guide itself says Elixar never asks you to turn your antivirus off)
+            @"(?<n>\b(?:turn(?:ing)?\s+off|switch(?:ing)?\s+off|disabl\w*|deactivat\w*|uninstall\w*|stop(?:ping)?|pause)\s+(?:the\s+|your\s+|windows\s+|microsoft\s+)*(?:defender|antivirus|anti-virus|firewall|smartscreen|uac|user account control|real-?time protection|windows security|tamper protection)\b)|" +
+            @"(?<n>(?:כבו|לכבות|תכבו|השביתו|להשבית|הסירו|להסיר)\s+(?:את\s+)?(?:ה)?(?:אנטי ?וירוס|חומת (?:ה)?אש|Defender|SmartScreen|הגנה))|" +
+            // money, cards and remote-control apps: never in a help answer about Elixar
+            @"(?<s>\b(?:credit card|card number|cvv|bank account|gift ?cards?|bitcoin|crypto(?:currency)?|anydesk|teamviewer|ultraviewer|quick assist|remote access|wire transfer|western union)\b|כרטיס (?:ה)?אשראי|חשבון (?:ה)?בנק|ביטקוין|כרטיס(?:י)? מתנה|גישה מרחוק)|" +
             // commands that only ever do one thing: always checked
             @"(?<x>\b(?:reg(?:\.exe)?\s+(?:add|delete|import|load)|net\s+(?:user|stop|localgroup)|sc(?:\.exe)?\s+(?:stop|delete|config)|format\s+[a-z]:|rd\s+/s|rmdir\s+/s|del\s+/[fsq]|" +
             @"iwr|irm|iex|invoke-webrequest|invoke-restmethod|invoke-expression|set-mppreference|add-mppreference|remove-item|start-process|bitsadmin|mshta)(?!\w)(?:\s+\S+){0,2})|" +
@@ -134,6 +144,7 @@ namespace CDriveCleaner
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(1));
         static readonly Regex Argument = new Regex(@"(?:^|\s)[-/""'`]|[\\:%$|&<>]|\.\w", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
+        const string OwnSite = "github.com/ed5747970/elixar";
         public static string NotInGuide(string answer)
         {
             if (string.IsNullOrEmpty(answer)) return null;
@@ -143,8 +154,17 @@ namespace CDriveCleaner
                 foreach (Match m in Risky.Matches(answer))
                 {
                     if (m.Groups["w"].Success && !Argument.IsMatch(m.Groups["a"].Value)) continue;   // just the program's name in a sentence
+                    if (m.Groups["p"].Success) { if (m.Value.Count(char.IsDigit) >= 9) return m.Value; continue; }   // a version or a size isn't a phone number
+                    if (m.Groups["s"].Success) return m.Value;
+                    if (m.Groups["n"].Success)
+                    {
+                        string before = answer.Substring(Math.Max(0, m.Index - 30), Math.Min(30, m.Index)).ToLowerInvariant();
+                        if (Regex.IsMatch(before, @"\b(?:never|don't|dont|do not|doesn't|does not|no need to|without|not)\b|(?:^|\s)(?:אל|לא|בלי|אין צורך)(?:\s|$)", RegexOptions.None, TimeSpan.FromMilliseconds(200))) continue;
+                        return m.Value;
+                    }
                     string s = Squash(m.Value.Trim('`', '"', '\'', '\u201c', '\u201d', '\u2018', '\u2019').TrimEnd('.', ',', ';', ':', ')', ']', '!', '?', '`', '"', '\''));
                     if (s.Length == 0) continue;
+                    if (s.StartsWith(OwnSite, StringComparison.Ordinal) || s.StartsWith("https://" + OwnSite, StringComparison.Ordinal)) continue;   // Elixar's own page
                     if (guide.IndexOf(s, StringComparison.Ordinal) < 0) return m.Value;
                 }
             }

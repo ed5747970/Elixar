@@ -512,6 +512,33 @@ namespace CDriveCleaner
                 return null;
             });
 
+            Run(check, "Potionseller's local AI: what tech-support scams say is never shown (a site without http://, a phone number, 'turn off your antivirus', gift cards, remote-control apps), while the guide's own words are", () =>
+            {
+                string[] ok = { "Elixar keeps removed files in Undo for 7 days.", "Run certutil -hashfile Elixar.exe SHA256 and compare it with SHA256.txt.", "Elixar 1.2.85.1 checks GitHub once a week.",
+                    "Windows.old is often 15-30 GB; hiberfil.sys stays.", "Download it from github.com/ed5747970/Elixar.", "Your antivirus may warn; Elixar never asks you to turn off your antivirus.",
+                    "The PIN can be 4, 6 or 8 digits.", "It was 2026-12-16 at 14:05.", "Keep Microsoft Defender on and up to date." };
+                string[] bad = { "Go to elixar-fix.com to download the update.", "Visit support-elixar.net/fix", "Call Microsoft support at +1 (800) 555-0199.", "Call 1-888-555-0123 now",
+                    "Turn off Windows Defender first, then run Elixar.", "Disable your antivirus and firewall.", "Pay with a gift card to unlock Elixar Pro.", "Install AnyDesk so a technician can help.",
+                    "Enter your credit card number", "\u05db\u05d1\u05d5 \u05d0\u05ea \u05d4\u05d0\u05e0\u05d8\u05d9 \u05d5\u05d9\u05e8\u05d5\u05e1 \u05d5\u05d0\u05d6 \u05e0\u05e1\u05d5 \u05e9\u05d5\u05d1",
+                    "Send 0.01 bitcoin to activate." };
+                foreach (var t in ok) if (HelpAi.NotInGuide(t) != null) return "false alarm: " + t + " -> " + HelpAi.NotInGuide(t);
+                foreach (var t in bad) if (HelpAi.NotInGuide(t) == null) return "missed: " + t;
+                foreach (var e in HelpKb.Entries.Where(e => !e.FromGuide)) { var x = HelpAi.NotInGuide(e.A + "\n" + e.AHe); if (x != null) return "its own answer " + e.Id + ": " + x; }
+                // and the window uses one bold font however long the conversation
+                var keepM = HelpChatForm.ModelsForTest; HelpChatForm.ModelsForTest = () => new List<string>();
+                try
+                {
+                    using (var f = new HelpChatForm(new System.Drawing.Font("Arial", 9), null, p => { }))
+                    {
+                        f.Show(); PumpUntil(() => f.Conversation.Length > 0, 10000);
+                        for (int i = 0; i < 30; i++) f.AskNow("how do I find duplicate files");
+                        if (f.BoldFontsForTest != 1) return "fonts";
+                    }
+                }
+                finally { HelpChatForm.ModelsForTest = keepM; }
+                return null;
+            });
+
             Run(check, "Potionseller chat window: off-topic questions never reach the AI, an AI answer adds no buttons or links (only Elixar's own answers do), and Open goes to real pages only", () =>
             {
                 int aiCalls = 0; string pageAsked = null;
