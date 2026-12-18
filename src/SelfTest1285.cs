@@ -524,6 +524,10 @@ namespace CDriveCleaner
                 foreach (var t in ok) if (HelpAi.NotInGuide(t) != null) return "false alarm: " + t + " -> " + HelpAi.NotInGuide(t);
                 foreach (var t in bad) if (HelpAi.NotInGuide(t) == null) return "missed: " + t;
                 foreach (var e in HelpKb.Entries.Where(e => !e.FromGuide)) { var x = HelpAi.NotInGuide(e.A + "\n" + e.AHe); if (x != null) return "its own answer " + e.Id + ": " + x; }
+                // a long answer made to be slow to check ("a.a.a.a..."): checked in moments, not at the time limit
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                HelpAi.NotInGuide(string.Concat(Enumerable.Repeat("a.", HelpAi.MaxAnswer / 2)));
+                if (sw.ElapsedMilliseconds > 700) return "slow check: " + sw.ElapsedMilliseconds + " ms";
                 // and the window uses one bold font however long the conversation
                 var keepM = HelpChatForm.ModelsForTest; HelpChatForm.ModelsForTest = () => new List<string>();
                 try

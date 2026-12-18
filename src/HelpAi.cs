@@ -127,7 +127,7 @@ namespace CDriveCleaner
             // web addresses and network paths: always checked
             @"(?<x>(?:https?://|www\.|ftp://|\\\\[A-Za-z0-9])\S*)|" +
             // a site's name without http:// ("go to elixar-fix.com"): common internet endings only, so Elixar.exe or hiberfil.sys aren't sites
-            @"(?<x>\b(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:com|net|org|io|co|info|biz|ru|cn|xyz|top|site|online|app|dev|me|tk|ml|ga|cf|gq|ly|to|us|uk|de|il|in|cc|ws|pw|club|shop|store|live|link|click|support|help|tech|pro|cloud|space|website|world|fun)\b(?:/\S*)?)|" +
+            @"(?<x>(?<![\w.-])(?>(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+)(?:com|net|org|io|co|info|biz|ru|cn|xyz|top|site|online|app|dev|me|tk|ml|ga|cf|gq|ly|to|us|uk|de|il|in|cc|ws|pw|club|shop|store|live|link|click|support|help|tech|pro|cloud|space|website|world|fun)\b(?:/\S*)?)|" +
             // a phone number ("call support at ..."): Elixar's guide has none (digits counted below)
             @"(?<p>\+?\(?\d[\d \t().-]{7,}\d)|" +
             // telling you to turn off protection, or asking for money, cards or remote access: what tech-support scams say

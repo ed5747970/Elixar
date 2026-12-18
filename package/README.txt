@@ -1,4 +1,4 @@
-ELIXAR  (version 1.2.85)
+ELIXAR  (version 1.2.86)
 The cure for a cluttered PC
 Made by Elisar
 =======================
@@ -56,6 +56,14 @@ NEW IN 1.2.66
   rebuild when it is far too big (over 4 GB).
 - Tools > Old accounts: accounts nobody signed in to for 6 months on a
   shared PC. Nothing ticked, asks twice, Windows' own profile removal.
+
+NEW IN 1.2.86
+- Security and bug check rounds on Potionseller chat. An answer from
+  your local AI is not shown when it names a website (even without
+  http://), gives a phone number, tells you to turn off your antivirus
+  or firewall, or mentions gift cards, bitcoin, credit cards or
+  remote-control apps - what tech-support scams say.
+- The chat no longer uses up a Windows font handle for every answer.
 
 NEW IN 1.2.85
 - Potionseller chat (footer link, Guide menu or Shift+F1): ask about
@@ -197,7 +205,7 @@ NEW IN 1.2.73
   letters are shown as [?]; a crafted startup or menu entry can't hide
   the others; the scheduled clean's log and the sites you stay signed in
   to are readable by administrators only.
-- The full list is in the User Guide's version history (1.2.66 to 1.2.85).
+- The full list is in the User Guide's version history (1.2.66 to 1.2.86).
 
 NEW IN 1.2.65
 - PC health: Ignore now sticks for an app whose name has a symbol in it
