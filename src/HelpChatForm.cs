@@ -68,11 +68,17 @@ namespace CDriveCleaner
             more.LinkClicked += (o, e) => ShowQuestions(more);
             suggest.Controls.Add(more);
 
+            // suggestions while typing: questions that start the same way
+            ahead = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true,
+                                          Padding = new Padding(Sc(10), 0, Sc(10), 0), Visible = false };
+            aheadTimer = new Timer { Interval = 180 };
+            aheadTimer.Tick += (o, e) => { aheadTimer.Stop(); ShowAhead(); };
             var inputRow = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = Sc(40), ColumnCount = 3, Padding = new Padding(Sc(10), Sc(4), Sc(10), Sc(4)) };
             inputRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             inputRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             inputRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             input = new TextBox { Dock = DockStyle.Fill, MaxLength = HelpKb.MaxQuestion, Font = new Font("Segoe UI", 10f) };
+            input.TextChanged += (o, e) => { aheadTimer.Stop(); if (input.TextLength < 3) { if (ahead.Visible) ShowAhead(); } else aheadTimer.Start(); };
             // a grey hint inside the empty box (Windows' own cue text): what to type
             input.HandleCreated += (o, e) => { if (Win.IsWindows) try { SendMessage(input.Handle, 0x1501 /*EM_SETCUEBANNER*/, (IntPtr)1, InputHint); } catch { } };
             btnAsk = new Button { Text = "Ask", AutoSize = true, Margin = new Padding(Sc(6), 0, 0, 0) };
@@ -95,6 +101,7 @@ namespace CDriveCleaner
             Controls.Add(talkWrap);
             Controls.Add(actions);
             Controls.Add(suggest);
+            Controls.Add(ahead);
             Controls.Add(inputRow);
             Controls.Add(aiRow);
             Controls.Add(head);
@@ -361,6 +368,7 @@ namespace CDriveCleaner
         public int BoldFontsForTest { get { return bold == null ? 0 : 1; } }
         protected override void Dispose(bool disposing)
         {
+            if (disposing && aheadTimer != null) aheadTimer.Dispose();
             base.Dispose(disposing);   // the conversation first, then its font
             if (disposing && bold != null) { bold.Dispose(); bold = null; }
         }
@@ -369,6 +377,36 @@ namespace CDriveCleaner
         [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
 
         public void PostForTest(Action a) { Post(a); }
+
+        readonly FlowLayoutPanel ahead; readonly Timer aheadTimer;
+        public IEnumerable<string> AheadForTest { get { return ahead.Visible ? ahead.Controls.OfType<LinkLabel>().Select(l => l.Text).ToList() : new List<string>(); } }
+        public void TypeForTest(string s) { input.Text = s; ShowAhead(); }
+
+        void ShowAhead()
+        {
+            try
+            {
+                var list = HelpSmart.Ahead(input.Text, He, 4);
+                ahead.SuspendLayout();
+                foreach (Control c in ahead.Controls.Cast<Control>().ToList()) { ahead.Controls.Remove(c); c.Dispose(); }
+                if (list.Count > 0)
+                {
+                    var t = new Label { Text = H("Did you mean:", "אולי התכוונתם:"), AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(0, Sc(2), Sc(4), Sc(2)) };
+                    ahead.Controls.Add(t); Theme.Apply(t);
+                }
+                foreach (var s in list)
+                {
+                    var l = new LinkLabel { Text = s, AutoSize = true, Margin = new Padding(Sc(4), Sc(2), Sc(8), Sc(2)) };
+                    string q = s;
+                    l.LinkClicked += (o, e) => AskNow(q);
+                    ahead.Controls.Add(l); Theme.Apply(l);
+                }
+                ahead.Visible = list.Count > 0;
+                suggest.Visible = !asked && !ahead.Visible;   // the starter questions make room while suggestions show
+                ahead.ResumeLayout();
+            }
+            catch (Exception) { }
+        }
 
         // one tip when the chat opens, only for a real problem (C: almost full, PC health found something bad); read in the
         // background, said only if nothing has been asked yet

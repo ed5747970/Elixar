@@ -58,6 +58,11 @@ NEW IN 1.2.66
   shared PC. Nothing ticked, asks twice, Windows' own profile removal.
 
 NEW IN 1.2.86
+- Potionseller is smarter: "I need 20 GB" gets a plan from your last
+  scan (what to tick, Safe first); "When will C: be full?" and "What
+  grew this week?" use the daily free-space history; "Why did my PC
+  health drop?" explains each finding and the button that fixes it;
+  matching questions appear as you type.
 - Security and bug check rounds on Potionseller chat. An answer from
   your local AI is not shown when it names a website (even without
   http://), gives a phone number, tells you to turn off your antivirus

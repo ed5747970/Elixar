@@ -30,6 +30,10 @@ namespace CDriveCleaner
         public List<AppEntry> Apps = new List<AppEntry>();           // installed programs
         public List<StartupEntry> Startup = new List<StartupEntry>(); // what starts with Windows
         public bool StartupKnown;
+        public List<SpaceHistory.Point> History = new List<SpaceHistory.Point>();   // free space, one reading a day
+        public List<Growth.Change> Grew = new List<Growth.Change>();                // places that grew in about a week
+        public List<FastFolder> Fast = new List<FastFolder>();                      // folders growing fast
+        public List<Tuple<DateTime, int>> HealthHistory = new List<Tuple<DateTime, int>>();
 
         // what a question needs ("" or null: everything); each part on its own, so one that can't be read leaves the rest
         public static HelpFacts Gather(IEnumerable<CleanItem> scanned, DateTime? scannedAt, ScanSnapshot saved, string need) { return Gather(scanned, scannedAt, saved, need, null); }
@@ -44,7 +48,19 @@ namespace CDriveCleaner
                 f.Drive = Win.IsWindows ? "C:" : "/"; f.Free = d.AvailableFreeSpace; f.Total = d.TotalSize;
             }
             catch { }
-            if (wants(new[] { "space", "can-free", "biggest", "last-scan", "advice", "slow", "item", "tip" })) try
+            if (wants(new[] { "trend", "grew" }))
+            {
+                try { f.History = SpaceHistory.Read() ?? new List<SpaceHistory.Point>(); } catch { }
+                try { f.Grew = Growth.Grew(DateTime.Today, 7, 100L << 20) ?? new List<Growth.Change>(); } catch { }
+                try
+                {
+                    var snaps = FolderGrowth.ReadSnaps();
+                    if (snaps != null && snaps.Count > 0) f.Fast = FolderGrowth.Detect(snaps, snaps.Keys.Max(), FolderGrowth.ReadDone()) ?? new List<FastFolder>();
+                }
+                catch { }
+            }
+            if (wants(new[] { "health-why", "health-explain" })) try { f.HealthHistory = CDriveCleaner.Results.ReadHealth().OrderBy(x => x.Item1).ToList(); } catch { }
+            if (wants(new[] { "space", "can-free", "biggest", "last-scan", "advice", "slow", "item", "tip", "goal" })) try
             {
                 if (scannedAt.HasValue && scanned != null)
                 {
@@ -59,7 +75,7 @@ namespace CDriveCleaner
                 }
             }
             catch { }
-            if (wants(new[] { "apps" }) && Win.IsWindows) try { f.Apps = AppsData.ReadInstalled() ?? new List<AppEntry>(); } catch { }
+            if (wants(new[] { "apps", "goal" }) && Win.IsWindows) try { f.Apps = AppsData.ReadInstalled() ?? new List<AppEntry>(); } catch { }
             if (wants(new[] { "startup-now", "advice", "slow" }) && Win.IsWindows) try { f.Startup = StartupApps.Read(false) ?? new List<StartupEntry>(); f.StartupKnown = true; } catch { }
             if (wants(new[] { "freed", "faster", "health" })) try { f.Results = CDriveCleaner.Results.Read(); } catch { }
             if (wants(new[] { "changes", "last-scan" })) try { f.Changes = ChangeLog.Read() ?? new List<ChangeLog.Entry>(); } catch { }
@@ -240,6 +256,56 @@ namespace CDriveCleaner
             return r;
         }
 
+        // ---------- suggestions while typing ----------
+
+        // questions about this PC that aren't written answers (the written answers' own questions are offered too)
+        static readonly string[][] Examples = {
+            new[] { "How much space can I free?", "כמה מקום אפשר לפנות?" }, new[] { "What's taking up my space?", "מה תופס לי את המקום?" },
+            new[] { "Why is my PC slow?", "למה המחשב שלי איטי?" }, new[] { "What should I do?", "מה כדאי לי לעשות?" },
+            new[] { "What did Elixar delete yesterday?", "מה Elixar מחק אתמול?" }, new[] { "What's in Undo?", "מה יש בביטול?" },
+            new[] { "How much has Elixar freed?", "כמה Elixar פינה?" }, new[] { "What's my PC health?", "מה מצב הבריאות של המחשב?" },
+            new[] { "Why did my PC health drop?", "למה ציון הבריאות של המחשב ירד?" }, new[] { "When will C: be full?", "מתי הכונן יתמלא?" },
+            new[] { "Is my drive filling up?", "האם הכונן מתמלא?" }, new[] { "What grew this week?", "מה גדל השבוע?" },
+            new[] { "I need 20 GB for a game", "אני צריך 20 GB למשחק" }, new[] { "Which apps take the most space?", "אילו אפליקציות תופסות הכי הרבה מקום?" },
+            new[] { "What starts with Windows?", "מה עולה עם Windows?" }, new[] { "What is hiberfil.sys?", "מה זה hiberfil.sys?" },
+            new[] { "What is WinSxS?", "מה זה WinSxS?" }, new[] { "Can I delete the AppData folder?", "אפשר למחוק את תיקיית AppData?" },
+            new[] { "When did I last scan?", "מתי סרקתי לאחרונה?" }, new[] { "What version is this?", "איזו גרסה זו?" } };
+
+        public static List<string> Ahead(string typed, bool hebrew, int max)
+        {
+            var res = new List<string>();
+            try
+            {
+                string t = HelpKb.Clean(typed).ToLowerInvariant();
+                if (t.Length < 3 || max <= 0) return res;
+                var toks = Regex.Split(t, @"[^\p{L}\p{N}.]+", RegexOptions.None, TimeSpan.FromMilliseconds(200)).Where(x => x.Length > 0).ToList();
+                if (toks.Count == 0) return res;
+                var pool = HelpKb.Entries.Where(e => !e.FromGuide).Select(e => hebrew && e.QHe.Length > 0 ? e.QHe : e.Q)
+                                  .Concat(Examples.Select(e => hebrew ? e[1] : e[0])).Distinct().ToList();
+                var scored = new List<KeyValuePair<string, int>>();
+                foreach (var c in pool)
+                {
+                    string lc = c.ToLowerInvariant();
+                    if (lc.TrimEnd('?') == t.TrimEnd('?')) continue;
+                    var words = Regex.Split(lc, @"[^\p{L}\p{N}.]+", RegexOptions.None, TimeSpan.FromMilliseconds(200)).Where(x => x.Length > 0).ToList();
+                    int hit = 0; bool all = true;
+                    for (int i = 0; i < toks.Count; i++)
+                    {
+                        string k = toks[i]; bool last = i == toks.Count - 1;
+                        // a word starts with it (the last one may be half typed); in Hebrew also after a one-letter prefix (ה, ו, ב, ל, מ, ש, כ)
+                        bool ok = words.Any(w => w.StartsWith(k, StringComparison.Ordinal) && (last || w.Length - k.Length <= 3)
+                                                 || w.Length > 1 && "הובלמשכ".IndexOf(w[0]) >= 0 && w.Substring(1).StartsWith(k, StringComparison.Ordinal));
+                        if (ok) hit++; else if (!HelpKb.Stopword(k)) all = false;
+                    }
+                    if (!all || hit == 0) continue;
+                    scored.Add(new KeyValuePair<string, int>(c, hit * 10 + (lc.StartsWith(t, StringComparison.Ordinal) ? 5 : 0) - c.Length / 20));
+                }
+                res = scored.OrderByDescending(x => x.Value).Take(max).Select(x => x.Key).ToList();
+            }
+            catch (Exception) { res.Clear(); }
+            return res;
+        }
+
         // will answering this read this PC's facts? (Then the window thinks in the background: a big change log takes a moment.)
         public static bool MayNeedFacts(string question, HelpContext ctx)
         {
@@ -312,10 +378,26 @@ namespace CDriveCleaner
             low = Limit(low, true);
             if (M(low, @"^how (?:do|can|should) i\b|^how to\b|^איך\s"))
             {
+                // "how do I free 20 GB?" is a goal; "how do I fix <a PC health finding>?" asks about this PC
+                if (GoalBytes(low) > 0) return "goal";
+                if (M(low, @"^how (?:do|can) i fix\b|^איך (?:מתקנים|לתקן|אני מתקן)")) return "health-explain";
                 // "how do I speed up my PC?" is asking for advice about this PC; other how-to questions are about Elixar
                 if (M(low, @"\bfree (?:up )?(?:some )?(?:memory|ram)\b|\b(?:speed up|make) (?:my |this |the )?(?:pc|computer|laptop)\b|\bmake (?:my |this |the )?(?:pc|computer|laptop) (?:run |work )?faster\b|(?:להאיץ|לזרז|לשפר) את (?:ה)?מחשב|שהמחשב (?:יהיה|יעבוד|ירוץ) מהר")) return "slow";
                 if (!M(low, @"how (?:do|can) i (?:know|tell|see) how much|איך אני יודע כמה")) return "";
             }
+            if (GoalBytes(low) > 0) return "goal";
+            if (M(low, @"\bwhy (?:did|has|is) (?:my |the )?(?:pc(?:'s)? |computer(?:'s)? )?health(?: score)? (?:drop|dropped|go down|gone down|went down|fall|fallen|fell|low|so low|lower)\b|\bwhy is my (?:pc(?:'s)? |computer(?:'s)? )?(?:health|score) (?:low|bad|lower|so low)\b|\bwhat lowered my (?:pc )?(?:health|score)\b")
+                || M(low, @"למה (?:ה)?(?:ציון|בריאות)[^?]{0,40}?(?:ירד|נמוך|נמוכה|ירדה)"))
+                return "health-why";
+            if (M(low, @"\bwhen will (?:my |the )?(?:drive|disk|c:?|it|storage|ssd|hard drive)\b.*\bfull\b|\b(?:is|are) (?:my |the )?(?:drive|disk|c:?|space|storage|hard drive|ssd)\b.*\bfill\w*|\bhow (?:fast|quickly) (?:is|does|am) (?:my |the |i )?(?:drive|disk|c:?|space|storage|losing)\b|\b(?:space|storage) (?:trend|over time|history)\b|\bhow much (?:space|room|storage) (?:did|have) i lost?\b|\bwill i run out\b|\bam i losing (?:space|storage)\b")
+                || M(low, @"מתי (?:ה)?(?:כונן|דיסק|מקום)\b.*(?:יתמלא|ייגמר|מלא)|(?:ה)?(?:כונן|דיסק) (?:מתמלא|הולך ומתמלא)|כמה מהר (?:ה)?(?:כונן|מקום|דיסק)|(?:ה)?מקום (?:הולך ו)?(?:נגמר|יורד)"))
+                return "trend";
+            if (M(low, @"\bwhat (?:has |have )?(?:grew|grown|got bigger|gotten bigger|is growing|grows|keeps growing)\b|\bwhat(?:'s| is) growing\b|\bgrowing (?:fast|folders?)\b|\bwhere did (?:my |the |all )?(?:space|storage|room|gb|gigabytes)\b.*\bgo\b|\bwhy (?:is|did|does) (?:my |the )?(?:drive|disk|c:?|space)\b.*\b(?:fill\w*|shrink\w*|drop\w*|go down|went down|less|smaller)\b")
+                || M(low, @"מה (?:גדל|תופח|הולך וגדל)|לאן (?:נעלם|הלך|נעלמו|הלכו) (?:ה)?(?:מקום|ג'יגה|GB)|למה (?:ה)?(?:כונן|מקום)\b.*(?:התמלא|ירד|קטן|נגמר)"))
+                return "grew";
+            if (M(low, @"\bwhat does\b.*\bmean\b|\bwhat(?:'s| is) wrong with my (?:pc(?:'s)? |computer(?:'s)? )?health\b|\bexplain (?:my |the )?(?:pc )?health\b")
+                || M(low, @"מה (?:זה )?אומר|מה לא בסדר (?:ב|עם )(?:ה)?בריאות|תסביר את (?:ה)?בריאות"))
+                return "health-explain";
             if (M(low, @"\bwhy is (?:my |this |the )?(?:pc|computer|laptop|windows)\b.*\b(?:slow|laggy|sluggish|stuck|freez\w*|hang\w*|lag\w*|crawl\w*)|\b(?:pc|computer|laptop|windows) (?:is |runs |feels |got |gets |getting |keeps )?(?:so |very |really |too |super )?(?:slow|laggy|sluggish|stuck|freez\w*|hang\w*|lagging|crawling)\b|\bspeed up (?:my |this |the )?(?:pc|computer|laptop)\b|\b(?:memory|ram) (?:is |usage is )?(?:full|so high|too high|always full|maxed)\b|\bfree (?:up )?(?:some )?(?:memory|ram)\b")
                 || M(low, @"למה (?:ה)?מחשב (?:שלי )?(?:כל כך |ממש )?(?:איטי|תקוע|נתקע|כבד)|(?:ה)?מחשב (?:שלי )?(?:איטי|תקוע|נתקע|כבד|נתקע כל הזמן)|(?:להאיץ|לזרז) את (?:ה)?מחשב|(?:ה)?זיכרון (?:מלא|תמיד מלא)|לפנות (?:את )?(?:ה)?זיכרון"))
                 return "slow";
@@ -389,6 +471,224 @@ namespace CDriveCleaner
             if (size != null && size.Size > 0 && f.ScanTime.HasValue)
                 r.Text += "\n" + H("Your last scan (" + When(f.ScanTime.Value, f.Now) + ") found " + Fs.Fmt(size.Size) + " of it.", "הסריקה האחרונה (" + When(f.ScanTime.Value, f.Now) + ") מצאה ממנו " + Fs.Fmt(size.Size) + ".");
             r.Text += "\n" + H("To clean it, tick it in the Cleaner and click \"Clean selected\".", "כדי לנקות, סמנו אותו במנקה ולחצו \"נקה את המסומנים\".");
+            return r;
+        }
+
+        // ---------- a goal: "I need 20 GB" ----------
+
+        // the amount asked for, in bytes (0: none). A number with GB/MB/TB, with a word about needing or freeing room.
+        public static long GoalBytes(string low)
+        {
+            try
+            {
+                low = Limit(low, true);
+                var m = Regex.Match(low, @"(\d{1,5}(?:[.,]\d{1,2})?)\s*(tb|terabytes?|gb|gigs?|gigabytes?|g\b|mb|megabytes?|ג'יגה|ג׳יגה|גיגה|ג'יגה בייט|מגה)",
+                                    RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(250));
+                if (!m.Success) return 0;
+                if (!M(low, @"\b(?:need|needs|want|free|freeing|room|space|clear|make|get|install|download|game|update|upgrade|for)\b|צריך|רוצה|לפנות|פנוי|מקום|להתקין|משחק|עדכון")) return 0;
+                if (M(low, @"\b(?:what|which)\b.*\b(?:takes?|taking|uses?|using)\b|\bhave i freed\b|\bhas elixar freed\b|\bfreed\b|פיניתי|פינה")) return 0;   // not a goal: "what takes 5 GB?"
+                double v; if (!double.TryParse(m.Groups[1].Value.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out v) || v <= 0) return 0;
+                string u = m.Groups[2].Value;
+                double mult = u.StartsWith("t") ? 1L << 40 : u.StartsWith("m") || u == "מגה" ? 1L << 20 : 1L << 30;
+                double b = v * mult;
+                return b < (1L << 20) || b > (64L << 40) ? 0 : (long)b;
+            }
+            catch (RegexMatchTimeoutException) { return 0; }
+        }
+
+        static HelpReply Goal(long want, HelpFacts f)
+        {
+            var r = new HelpReply { Found = true, Live = true, Score = 1, Coverage = 1, Page = "cleaner", Title = H("A plan for " + Fs.Fmt(want), "תוכנית ל-" + Fs.Fmt(want)) };
+            if (f.Free >= 0 && f.Free >= want)
+            {
+                r.Text = H(f.Drive + " already has " + Fs.Fmt(f.Free) + " free: that's enough for " + Fs.Fmt(want) + ".", "ב-" + f.Drive + " כבר פנויים " + Fs.Fmt(f.Free) + ": זה מספיק ל-" + Fs.Fmt(want) + ".");
+                long after = f.Free - want;
+                if (f.Total > 0 && after < f.Total / 10) r.Text += " " + H("Afterwards only " + Fs.Fmt(after) + " would be left, though; Windows needs room for updates, so freeing a little more is wise.", "אבל אחר כך יישארו רק " + Fs.Fmt(after) + "; Windows צריך מקום לעדכונים, אז כדאי לפנות עוד קצת.");
+                return r;
+            }
+            long need = f.Free >= 0 ? want - f.Free : want;
+            if (!f.ScanTime.HasValue || f.Items.Count == 0)
+            {
+                r.Text = H("You need " + Fs.Fmt(need) + " more" + (f.Free >= 0 ? " (" + Fs.Fmt(f.Free) + " is free now)" : "") + ". Scan in the Cleaner first, then ask me again and I'll pick what to tick.",
+                           "צריך עוד " + Fs.Fmt(need) + (f.Free >= 0 ? " (פנויים עכשיו " + Fs.Fmt(f.Free) + ")" : "") + ". סרקו קודם במנקה, ואז שאלו שוב ואבחר מה לסמן.");
+                return r;
+            }
+            var lines = new List<string>(); long got = 0;
+            Func<IEnumerable<HelpScanItem>, string, bool> take = (list, tag) =>
+            {
+                foreach (var i in list.OrderByDescending(x => x.Size))
+                {
+                    if (got >= need) return true;
+                    got += i.Size; lines.Add("\u2610 " + N(i.Name) + ": " + Fs.Fmt(i.Size) + tag);
+                    if (lines.Count >= 8) return got >= need;
+                }
+                return got >= need;
+            };
+            bool groups = f.ScanHasGroups;
+            bool enough = take(f.Items.Where(i => !groups || i.Tier == Tier.Safe), groups ? "" : "");
+            if (!enough && groups) enough = take(f.Items.Where(i => i.Tier == Tier.Review), H(" (check it first)", " (בדקו קודם)"));
+            string head = H("You need " + Fs.Fmt(need) + " more" + (f.Free >= 0 ? " (" + Fs.Fmt(f.Free) + " is free)" : "") + ". From your scan of " + When(f.ScanTime.Value, f.Now) + ", tick:",
+                            "צריך עוד " + Fs.Fmt(need) + (f.Free >= 0 ? " (פנויים " + Fs.Fmt(f.Free) + ")" : "") + ". מהסריקה של " + When(f.ScanTime.Value, f.Now) + ", סמנו:");
+            r.Text = head + "\n" + string.Join("\n", lines) + "\n"
+                   + (enough ? H("Together: " + Fs.Fmt(got) + ", enough. Then click \"Clean selected\"; files go to Undo first.", "ביחד: " + Fs.Fmt(got) + ", מספיק. אז לחצו \"נקה את המסומנים\"; קבצים עוברים קודם לביטול.")
+                             : H("Together: " + Fs.Fmt(got) + ", still " + Fs.Fmt(need - got) + " short.", "ביחד: " + Fs.Fmt(got) + ", עדיין חסרים " + Fs.Fmt(need - got) + "."));
+            if (!enough)
+            {
+                var big = (f.Apps ?? new List<AppEntry>()).Where(a => a.Size >= (1L << 30)).OrderByDescending(a => a.Size).Take(3).ToList();
+                r.Text += "\n" + H("More room: ", "עוד מקום: ")
+                        + (big.Count > 0 ? H("uninstall a big program you don't use (" + string.Join(", ", big.Select(a => Cut(NameText.Plain(a.Name)) + " " + Fs.Fmt(a.Size))) + "), ", "הסירו תוכנה גדולה שלא בשימוש (" + string.Join(", ", big.Select(a => Cut(NameText.Plain(a.Name)) + " " + Fs.Fmt(a.Size))) + "), ") : "")
+                        + H("or open Tools > Space map to find big folders of your own (videos, downloads).", "או פתחו כלים > מפת מקום כדי למצוא תיקיות גדולות שלכם (סרטונים, הורדות).");
+                r.MorePages.Add("tools"); if (big.Count > 0) r.MorePages.Add("apps");
+            }
+            return r;
+        }
+
+        // ---------- trends: is C: filling up, and what grew ----------
+
+        static string GrewLines(HelpFacts f, int n)
+        {
+            var l = new List<string>();
+            foreach (var g in f.Grew.Take(n)) l.Add("\u2022 " + N(g.Name) + ": +" + Fs.Fmt(g.Bytes) + H(" (now " + Fs.Fmt(g.Now) + ")", " (עכשיו " + Fs.Fmt(g.Now) + ")"));
+            foreach (var x in f.Fast.OrderByDescending(x => x.Grew).Take(Math.Max(0, n - l.Count)))
+                l.Add("\u2022 " + Cut(NameText.Plain(FolderGrowth.ShortPath(x.Path))) + ": +" + Fs.Fmt(x.Grew) + H(" in " + x.Days + (x.Days == 1 ? " day" : " days"), " ב-" + x.Days + " ימים"));
+            return string.Join("\n", l);
+        }
+
+        static HelpReply Trend(HelpFacts f)
+        {
+            var r = new HelpReply { Found = true, Live = true, Score = 1, Coverage = 1, Page = "dashboard", Title = H("Is " + f.Drive + " filling up?", "האם " + f.Drive + " מתמלא?") };
+            var fc = SpaceHistory.Predict(f.History ?? new List<SpaceHistory.Point>(), f.Now.Date);
+            var pts = (f.History ?? new List<SpaceHistory.Point>()).OrderBy(p => p.Day).ToList();
+            if (pts.Count < 3 || fc.Days < 3)
+            {
+                r.Text = H("Not enough history yet: Elixar writes down " + f.Drive + "'s free space once a day. Ask again in a few days.", "עוד אין מספיק היסטוריה: Elixar רושם את המקום הפנוי ב-" + f.Drive + " פעם ביום. שאלו שוב בעוד כמה ימים.")
+                       + (f.Free >= 0 ? " " + H(Fs.Fmt(f.Free) + " is free now.", "פנויים עכשיו " + Fs.Fmt(f.Free) + ".") : "");
+            }
+            else
+            {
+                double gb = Math.Abs(fc.GbPerMonth);
+                string pace = gb < 0.6 ? H("Free space is about steady", "המקום הפנוי בערך יציב")
+                            : fc.GbPerMonth < 0 ? H(f.Drive + " loses about " + gb.ToString("0.0", CultureInfo.InvariantCulture) + " GB a month", f.Drive + " מאבד בערך " + gb.ToString("0.0", CultureInfo.InvariantCulture) + " GB בחודש")
+                            : H("Free space is growing (about " + gb.ToString("0.0", CultureInfo.InvariantCulture) + " GB a month)", "המקום הפנוי גדל (בערך " + gb.ToString("0.0", CultureInfo.InvariantCulture) + " GB בחודש)");
+                r.Text = pace + H(" (over the last " + fc.Days + " days).", " (ב-" + fc.Days + " הימים האחרונים).");
+                if (fc.FullOn.HasValue && fc.GbPerMonth < 0 && gb >= 0.6)
+                    r.Text += " " + H("At this pace it's full around " + fc.FullOn.Value.ToString("MMMM yyyy", CultureInfo.InvariantCulture) + ".", "בקצב הזה הוא יתמלא בערך ב" + fc.FullOn.Value.ToString("MMMM yyyy", new CultureInfo("he-IL")) + ".");
+                var week = pts.LastOrDefault(p => (pts.Last().Day - p.Day).TotalDays >= 6 && p.Total == pts.Last().Total);
+                if (week != null && Math.Abs(week.Free - pts.Last().Free) >= (512L << 20))
+                    r.Text += "\n" + (week.Free > pts.Last().Free ? H("In the last week: -" + Fs.Fmt(week.Free - pts.Last().Free) + ".", "בשבוע האחרון: -" + Fs.Fmt(week.Free - pts.Last().Free) + ".")
+                                                                   : H("In the last week: +" + Fs.Fmt(pts.Last().Free - week.Free) + " (something was removed).", "בשבוע האחרון: +" + Fs.Fmt(pts.Last().Free - week.Free) + " (משהו נמחק)."));
+            }
+            string g = GrewLines(f, 3);
+            if (g.Length > 0) r.Text += "\n" + H("What grew most lately:", "מה גדל הכי הרבה לאחרונה:") + "\n" + g;
+            r.Text += "\n" + H("The Dashboard's space trend shows the whole picture.", "מגמת המקום בלוח הבקרה מראה את התמונה המלאה.");
+            return r;
+        }
+
+        static HelpReply GrewReply(HelpFacts f)
+        {
+            var r = new HelpReply { Found = true, Live = true, Score = 1, Coverage = 1, Page = "dashboard", Title = H("What grew lately", "מה גדל לאחרונה") };
+            string g = GrewLines(f, 6);
+            r.Text = g.Length > 0 ? g + "\n" + H("The Dashboard's \"Growing fast\" shows who made each folder, and what's safe to do with it.", "\"גדל מהר\" בלוח הבקרה מראה מי יצר כל תיקייה ומה בטוח לעשות איתה.")
+                                  : H("Nothing grew by much in the last week (Elixar compares the sizes it writes down each day).", "שום דבר לא גדל בהרבה בשבוע האחרון (Elixar משווה את הגדלים שהוא רושם כל יום).");
+            if (f.History.Count >= 2)
+            {
+                var pts = f.History.OrderBy(p => p.Day).ToList();
+                var week = pts.LastOrDefault(p => (pts.Last().Day - p.Day).TotalDays >= 6 && p.Total == pts.Last().Total);
+                if (week != null && week.Free > pts.Last().Free + (512L << 20)) r.Text = H(f.Drive + " lost " + Fs.Fmt(week.Free - pts.Last().Free) + " in the last week.", f.Drive + " איבד " + Fs.Fmt(week.Free - pts.Last().Free) + " בשבוע האחרון.") + "\n" + r.Text;
+            }
+            return r;
+        }
+
+        // ---------- PC health: what a finding means and how to fix it ----------
+
+        static readonly Dictionary<HAct, string[]> ActWhy = new Dictionary<HAct, string[]>
+        {
+            { HAct.Defender, new[] { "Microsoft Defender protects the PC from viruses; when it's off or its definitions are old, new threats can get through.", "Microsoft Defender מגן על המחשב מווירוסים; כשהוא כבוי או שההגדרות שלו ישנות, איומים חדשים יכולים לעבור." } },
+            { HAct.Firewall, new[] { "The firewall blocks connections nobody asked for; with it off, the PC is open to others on the network.", "חומת האש חוסמת חיבורים שאף אחד לא ביקש; כשהיא כבויה, המחשב פתוח לאחרים ברשת." } },
+            { HAct.Uac, new[] { "User Account Control asks before a program changes Windows; with it off, programs can change things without asking.", "בקרת חשבון משתמש שואלת לפני שתוכנה משנה את Windows; כשהיא כבויה, תוכנות יכולות לשנות בלי לשאול." } },
+            { HAct.Restart, new[] { "Windows finished installing something and needs a restart to complete it; until then updates aren't fully in place.", "Windows סיים להתקין משהו וצריך הפעלה מחדש כדי להשלים; עד אז העדכונים לא במקומם לגמרי." } },
+            { HAct.UpdateApps, new[] { "Some apps have newer versions; old versions can have security holes that are already fixed.", "לחלק מהאפליקציות יש גרסאות חדשות; בגרסאות ישנות יכולות להיות פרצות אבטחה שכבר תוקנו." } },
+            { HAct.RepairWindows, new[] { "Windows' own files or updates have problems; repairing them uses Windows' own tools (SFC and DISM).", "בקבצים או בעדכונים של Windows יש בעיות; התיקון משתמש בכלים של Windows עצמו (SFC ו-DISM)." } },
+            { HAct.Drivers, new[] { "A device driver is failing or causing crashes; updating or rolling it back usually fixes it.", "מנהל התקן נכשל או גורם לקריסות; עדכון או החזרה לגרסה קודמת בדרך כלל פותרים את זה." } },
+            { HAct.Startup, new[] { "Many apps start with Windows, so it takes longer to be ready; turning off the ones you don't need helps.", "הרבה אפליקציות עולות עם Windows, אז לוקח לו יותר זמן להיות מוכן; כיבוי מה שלא צריך עוזר." } },
+            { HAct.Memory, new[] { "The memory is nearly full, so Windows uses the much slower disk instead; closing apps helps, and more memory is the real fix if it's always like this.", "הזיכרון כמעט מלא, אז Windows משתמש בדיסק האיטי בהרבה; סגירת אפליקציות עוזרת, ויותר זיכרון הוא הפתרון האמיתי אם זה תמיד כך." } },
+            { HAct.RestorePoint, new[] { "There's no recent restore point, so a bad change would be harder to undo.", "אין נקודת שחזור עדכנית, אז קשה יותר לבטל שינוי רע." } },
+            { HAct.SystemProtection, new[] { "System Protection is off, so Windows can't make restore points at all.", "הגנת המערכת כבויה, אז Windows לא יכול ליצור נקודות שחזור בכלל." } },
+            { HAct.Backup, new[] { "There's no recent backup of your files; if the disk fails, they're gone.", "אין גיבוי עדכני של הקבצים שלכם; אם הדיסק ייכשל, הם יאבדו." } },
+            { HAct.BitLocker, new[] { "The drive isn't encrypted, so anyone with the laptop could read its files.", "הכונן לא מוצפן, אז כל מי שיחזיק במחשב יוכל לקרוא את הקבצים." } },
+            { HAct.DiskHealth, new[] { "The disk reports wear or errors; back up your files soon.", "הדיסק מדווח על שחיקה או שגיאות; גבו את הקבצים בקרוב." } },
+            { HAct.Growing, new[] { "A folder is growing fast; it may be a cache, downloads, or something that needs a look.", "תיקייה גדלה מהר; זה יכול להיות מטמון, הורדות, או משהו שכדאי לבדוק." } },
+            { HAct.SystemSpace, new[] { "Windows' own space (restore points, hibernation, reserved storage) is larger than it needs to be.", "המקום של Windows עצמו (נקודות שחזור, תרדמה, אחסון שמור) גדול ממה שצריך." } },
+            { HAct.Battery, new[] { "The battery holds much less than when it was new.", "הסוללה מחזיקה הרבה פחות מאשר כשהייתה חדשה." } },
+            { HAct.PowerBalanced, new[] { "The power plan isn't the usual one; Balanced is right for almost everyone.", "תוכנית צריכת החשמל אינה הרגילה; מאוזנת מתאימה כמעט לכולם." } },
+        };
+
+        static string Explain(HFind x)
+        {
+            string t = NameText.Plain(Lang.T(x.Title ?? "")), d = NameText.Plain(Lang.T(x.Detail ?? ""));
+            if (d.Length > 240) d = d.Substring(0, 237) + "...";
+            string[] why; string w = ActWhy.TryGetValue(x.Act, out why) ? (He ? why[1] : why[0]) : "";
+            string fix = string.IsNullOrEmpty(x.Button) ? H("The Dashboard's PC health shows what to do.", "בריאות המחשב בלוח הבקרה מראה מה לעשות.")
+                                                        : H("Fix: on the Dashboard, PC health's button \"" + NameText.Plain(Lang.T(x.Button)) + "\".", "תיקון: בלוח הבקרה, הכפתור \"" + NameText.Plain(Lang.T(x.Button)) + "\" בבריאות המחשב.");
+            return t + (d.Length > 0 ? ": " + d : "") + (w.Length > 0 ? "\n" + w : "") + "\n" + fix;
+        }
+
+        static List<HFind> Open(HelpFacts f)
+        {
+            return f.Report == null ? new List<HFind>() : f.Report.Items.Where(i => !i.Ignored && (i.Level == HLevel.Warn || i.Level == HLevel.Bad))
+                                                                        .OrderByDescending(i => (i.Level == HLevel.Bad ? 1000 : 0) + i.Penalty).ToList();
+        }
+
+        static HelpReply HealthExplain(string q, HelpFacts f, bool general)
+        {
+            var r = new HelpReply { Found = true, Live = true, Score = 1, Coverage = 1, Page = "dashboard" };
+            if (f.Report == null)
+            {
+                if (!general) return null;
+                r.Title = H("PC health", "בריאות המחשב");
+                r.Text = H("PC health hasn't checked this PC yet in this session: open the Dashboard, and it lists what it found with a button to fix each one.", "בריאות המחשב עוד לא בדקה את המחשב בהפעלה הזו: פתחו את לוח הבקרה, והוא יציג מה נמצא עם כפתור לתיקון כל דבר.");
+                return r;
+            }
+            var open = Open(f);
+            if (!general)
+            {
+                // the finding the question names: most of its title's words in the question
+                var words = new HashSet<string>(HelpKb.Words(q));
+                HFind best = null; double bestS = 0;
+                foreach (var x in f.Report.Items)
+                {
+                    var tw = HelpKb.Words(Lang.T(x.Title ?? "") + " " + (x.Title ?? "")).Distinct().ToList();
+                    if (tw.Count == 0) continue;
+                    int hit = tw.Count(words.Contains);
+                    double s = hit / (double)Math.Min(tw.Count, 6);
+                    if (hit >= 2 && s > bestS) { best = x; bestS = s; }
+                }
+                if (best == null) return null;
+                r.Title = H("About this PC health finding", "על הממצא הזה בבריאות המחשב");
+                r.Text = Explain(best);
+                return r;
+            }
+            r.Title = H("What PC health found", "מה בריאות המחשב מצאה");
+            r.Text = open.Count == 0 ? H("Nothing to fix: PC health is " + f.Report.Total + " of 100.", "אין מה לתקן: בריאות המחשב היא " + f.Report.Total + " מתוך 100.")
+                                     : H("PC health is " + f.Report.Total + " of 100. ", "בריאות המחשב היא " + f.Report.Total + " מתוך 100. ") + "\n" + string.Join("\n\n", open.Take(3).Select((x, i) => (i + 1) + ". " + Explain(x)));
+            return r;
+        }
+
+        static HelpReply HealthWhy(HelpFacts f)
+        {
+            var r = new HelpReply { Found = true, Live = true, Score = 1, Coverage = 1, Page = "dashboard", Title = H("Why PC health is lower", "למה בריאות המחשב נמוכה יותר") };
+            var h = f.HealthHistory ?? new List<Tuple<DateTime, int>>();
+            string change = "";
+            if (h.Count >= 2)
+            {
+                var last = h[h.Count - 1]; var prev = h.Take(h.Count - 1).LastOrDefault(x => x.Item1.Date < last.Item1.Date) ?? h[h.Count - 2];
+                change = last.Item2 < prev.Item2 ? H("It went from " + prev.Item2 + " (" + DayWord(prev.Item1, f.Now) + ") to " + last.Item2 + ". ", "הוא ירד מ-" + prev.Item2 + " (" + DayWord(prev.Item1, f.Now) + ") ל-" + last.Item2 + ". ")
+                                                 : H("It's " + last.Item2 + " now (" + prev.Item2 + " before). ", "הוא עכשיו " + last.Item2 + " (לפני כן " + prev.Item2 + "). ");
+            }
+            var open = Open(f);
+            if (f.Report == null) r.Text = change + H("Open the Dashboard so PC health can check this PC; then I can say what lowered it.", "פתחו את לוח הבקרה כדי שבריאות המחשב תבדוק את המחשב; ואז אוכל לומר מה הוריד אותו.");
+            else if (open.Count == 0) r.Text = change + H("Nothing is lowering it right now.", "שום דבר לא מוריד אותו כרגע.");
+            else r.Text = change + H("What's lowering it most:", "מה מוריד אותו הכי הרבה:") + "\n" + string.Join("\n\n", open.Take(3).Select((x, i) => (i + 1) + ". " + Explain(x)));
             return r;
         }
 
@@ -490,7 +790,7 @@ namespace CDriveCleaner
                                     H("How much space can I free?", "כמה מקום אפשר לפנות?"));
             var bad = f.Report == null ? 0 : f.Report.Items.Count(i => !i.Ignored && i.Level == HLevel.Bad);
             if (bad > 0)
-                return Tuple.Create(H("PC health found " + (bad == 1 ? "1 thing" : bad + " things") + " that need attention.", "בריאות המחשב מצאה " + (bad == 1 ? "דבר אחד" : bad + " דברים") + " שדורשים טיפול."),
+                return Tuple.Create(H("PC health found " + (bad == 1 ? "1 thing that needs" : bad + " things that need") + " attention.", "בריאות המחשב מצאה " + (bad == 1 ? "דבר אחד" : bad + " דברים") + " שדורשים טיפול."),
                                     H("What should I do?", "מה כדאי לי לעשות?"));
             if (pct >= 0 && pct < 15)
                 return Tuple.Create(H(f.Drive + " is getting full (" + Fs.Fmt(f.Free) + " free). Want to see what can go?", "ב-" + f.Drive + " מתחיל להיגמר המקום (" + Fs.Fmt(f.Free) + " פנויים). רוצים לראות מה אפשר לפנות?"),
@@ -665,6 +965,11 @@ namespace CDriveCleaner
                     }
                     return r;
 
+                case "goal": { long want = GoalBytes(low); return want > 0 ? Goal(want, f) : null; }
+                case "trend": return Trend(f);
+                case "grew": return GrewReply(f);
+                case "health-explain": return HealthExplain(low, f, M(low, @"\bwhat(?:'s| is) wrong with my|\bexplain (?:my |the )?(?:pc )?health|מה לא בסדר|תסביר את"));
+                case "health-why": return HealthWhy(f);
                 case "advice": return Advise(f, false);
                 case "slow": return Advise(f, true);
 

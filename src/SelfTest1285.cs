@@ -564,6 +564,78 @@ namespace CDriveCleaner
                 return null;
             });
 
+            Run(check, "Potionseller plans toward a goal ('I need 20 GB'), says whether C: is filling up and what grew, explains PC health's findings and why the score dropped, and suggests questions while you type", () =>
+            {
+                bool keepW = Catalog.WindowsOnLinux; Catalog.WindowsOnLinux = true; HelpWin.ResetForTest();
+                try
+                {
+                    // amounts
+                    if (HelpSmart.GoalBytes("i need 20 gb for a game") != 20L << 30 || HelpSmart.GoalBytes("make room for a 1.5 tb backup") != (long)(1.5 * (1L << 40))
+                        || HelpSmart.GoalBytes("how do i free up 500 mb") != 500L << 20 || HelpSmart.GoalBytes("elixar 1.2.86") != 0 || HelpSmart.GoalBytes("what takes 5 gb") != 0
+                        || HelpSmart.GoalBytes("how much has elixar freed 3 gb") != 0) return "amounts";
+                    Func<string, HelpReply> ask = q => HelpSmart.Think(q, false, n => RichFacts(), new HelpContext()).Parts[0];
+                    var plan = ask("I need 20 GB for a game");
+                    if (!plan.Live || !plan.Title.StartsWith("A plan for 20") || !plan.Text.Contains("You need 11.0 GB more") || !plan.Text.Contains("Windows Update leftovers: 4.3 GB")
+                        || !plan.Text.Contains("(check it first)") || !plan.Text.Contains("still") || !plan.MorePages.Contains("apps")) return "plan: " + plan.Text;
+                    var enough = HelpSmart.Think("i need 2 gb", false, n => RichFacts(), new HelpContext()).Parts[0].Text;
+                    if (!enough.StartsWith("C: already has 9.0 GB free")) return "enough: " + enough;
+                    var noScan = HelpSmart.Think("i need 50 gb", false, n => new HelpFacts { Free = 5L << 30, Total = 100L << 30 }, new HelpContext()).Parts[0].Text;
+                    if (!noScan.Contains("Scan in the Cleaner first")) return "no scan: " + noScan;
+                    // trends
+                    var tr = ask("when will C: be full");
+                    if (!tr.Text.StartsWith("C: loses about 12.0 GB a month") || !tr.Text.Contains("full around") || !tr.Text.Contains("Videos\\Captures: +6.0 GB")) return "trend: " + tr.Text;
+                    var few = HelpSmart.Think("is my drive filling up", false, n => new HelpFacts { Free = 5L << 30, Total = 100L << 30 }, new HelpContext()).Parts[0].Text;
+                    if (!few.StartsWith("Not enough history yet")) return "no history: " + few;
+                    var gr = ask("what grew this week");
+                    if (!gr.Text.Contains("Chrome cache: +1.8 GB") || !gr.Text.Contains("lost 2.4 GB")) return "grew: " + gr.Text;
+                    // PC health
+                    var ex = ask("what does virus definitions are old mean");
+                    if (!ex.Text.Contains("Microsoft Defender protects") || !ex.Text.Contains("\"Update now\"")) return "explain: " + ex.Text;
+                    var why = ask("why did my pc health drop");
+                    if (!why.Text.StartsWith("It went from 74") || !why.Text.Contains("to 61")) return "why: " + why.Text;
+                    var noRep = HelpSmart.Think("why did my pc health drop", false, n => new HelpFacts(), new HelpContext()).Parts[0].Text;
+                    if (!noRep.Contains("Open the Dashboard")) return "why without a check: " + noRep;
+                    // a 'what does X mean' about no finding falls back to the written answers
+                    if (HelpSmart.Think("what does pc health mean", false, n => RichFacts(), new HelpContext()).Parts[0].Live) return "a general question taken as a finding";
+                    // names from this PC stay plain
+                    var odd = OddFacts("Ev\u202eil" + new string('x', 300));
+                    foreach (var q in new[] { "what grew this week", "when will c: be full", "i need 200 gb", "what's wrong with my pc health" })
+                    {
+                        var t = HelpSmart.Think(q, false, n => odd, new HelpContext()).Parts[0].Text;
+                        if (t.Contains('\u202e')) return "odd name in: " + q;
+                    }
+                    // Hebrew
+                    foreach (var q in new[] { "\u05d0\u05e0\u05d9 \u05e6\u05e8\u05d9\u05da 20 GB \u05dc\u05de\u05e9\u05d7\u05e7", "\u05de\u05ea\u05d9 \u05d4\u05db\u05d5\u05e0\u05df \u05d9\u05ea\u05de\u05dc\u05d0",
+                                              "\u05dc\u05de\u05d4 \u05e6\u05d9\u05d5\u05df \u05d4\u05d1\u05e8\u05d9\u05d0\u05d5\u05ea \u05e9\u05dc \u05d4\u05de\u05d7\u05e9\u05d1 \u05d9\u05e8\u05d3" })
+                    {
+                        var t = HelpSmart.Think(q, true, n => RichFacts(), new HelpContext()).Parts[0];
+                        if (!t.Live || !t.Text.Any(c => c >= '\u05d0' && c <= '\u05ea')) return "Hebrew: " + q;
+                    }
+                    // suggestions while typing
+                    var a1 = HelpSmart.Ahead("how m", false, 4);
+                    if (a1.Count == 0 || !a1.Contains("How much space can I free?")) return "ahead: " + string.Join("|", a1);
+                    if (HelpSmart.Ahead("sp", false, 4).Count != 0 || HelpSmart.Ahead("zzzz qqq", false, 4).Count != 0) return "ahead for nothing";
+                    if (!HelpSmart.Ahead("\u05de\u05ea\u05d9", true, 4).Any()) return "ahead in Hebrew";
+                    var keepM = HelpChatForm.ModelsForTest; HelpChatForm.ModelsForTest = () => new List<string>();
+                    try
+                    {
+                        using (var f = new HelpChatForm(new System.Drawing.Font("Arial", 9), null, p => { }, n => RichFacts()))
+                        {
+                            f.Show(); PumpUntil(() => f.Conversation.Length > 0, 10000);
+                            f.TypeForTest("when wi");
+                            if (!f.AheadForTest.Contains("When will C: be full?")) return "window: " + string.Join("|", f.AheadForTest);
+                            var link = All(f).OfType<LinkLabel>().First(l => l.Text == "When will C: be full?");
+                            link.GetType().GetMethod("OnLinkClicked", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(link, new object[] { new LinkLabelLinkClickedEventArgs(link.Links[0]) });
+                            if (!PumpUntil(() => f.Conversation.Contains("loses about 12.0 GB"), 15000)) return "a suggestion didn't ask";
+                            f.TypeForTest(""); if (f.AheadForTest.Any()) return "suggestions left after";
+                        }
+                    }
+                    finally { HelpChatForm.ModelsForTest = keepM; }
+                }
+                finally { Catalog.WindowsOnLinux = keepW; HelpWin.ResetForTest(); }
+                return null;
+            });
+
             Run(check, "Potionseller chat window: off-topic questions never reach the AI, an AI answer adds no buttons or links (only Elixar's own answers do), and Open goes to real pages only", () =>
             {
                 int aiCalls = 0; string pageAsked = null;
@@ -715,6 +787,13 @@ namespace CDriveCleaner
             foreach (var n in new[] { "Teams", "OneDrive", "Spotify", "Steam", "Discord", "Zoom", "Adobe Updater", "Epic Games", "NVIDIA" }) f.Startup.Add(new StartupEntry { Name = n, Enabled = true });
             f.StartupKnown = true;
             f.Apps.Add(new AppEntry { Name = "Call of Duty", ReportedBytes = 120L << 30 }); f.Apps.Add(new AppEntry { Name = "Visual Studio 2022", ReportedBytes = 34L << 30 });
+            hr.Items[0].Act = HAct.Defender; hr.Items[0].Button = "Update now";
+            // 30 days of free space, losing about 0.4 GB a day; what grew; PC health over time
+            var today = DateTime.Now.Date;
+            for (int d = 30; d >= 0; d--) f.History.Add(new SpaceHistory.Point { Day = today.AddDays(-d), Total = 237L << 30, Free = (9L << 30) + (long)(d * 0.4 * (1L << 30)) });
+            f.Grew.Add(new Growth.Change { Id = "chrome", Name = "Chrome cache", Bytes = 1800L << 20, Now = 2600L << 20 });
+            f.Fast.Add(new FastFolder { Path = @"C:\Users\me\Videos\Captures", Grew = 6L << 30, Now = 9L << 30, Days = 7 });
+            f.HealthHistory.Add(Tuple.Create(today.AddDays(-9), 78)); f.HealthHistory.Add(Tuple.Create(today.AddDays(-2), 74)); f.HealthHistory.Add(Tuple.Create(today, 61));
             return f;
         }
 
@@ -726,6 +805,8 @@ namespace CDriveCleaner
             f.Report.Facts.TopMemory.Insert(0, Tuple.Create(x, 5L << 30));
             f.Report.Facts.Startup.Apps[x] = new AppImpact { File = x, Friendly = x, Times = 1, TotalMs = 9000 };
             f.Startup.Add(new StartupEntry { Name = x, Enabled = true }); f.Apps.Add(new AppEntry { Name = x, ReportedBytes = 999L << 30 });
+            f.Grew.Add(new Growth.Change { Name = x, Bytes = 5L << 30, Now = 6L << 30 }); f.Fast.Add(new FastFolder { Path = x, Grew = 7L << 30, Days = 3 });
+            f.Report.Items.Add(new HFind { Area = "Security", Title = x + " old definitions", Detail = x, Button = x, Level = HLevel.Warn, Act = HAct.Defender, Penalty = 5 });
             f.Items.Add(new HelpScanItem { Name = x, Size = 5L << 30, Tier = Tier.Safe, TierKnown = true });
             f.Changes.Add(new ChangeLog.Entry { Time = DateTime.Now.Date.AddDays(-1).AddHours(15).ToString("s"), Kind = "Startup", Section = x, Detail = "Startup: turned off " + x });
             f.Changes.Add(new ChangeLog.Entry { Time = x, Kind = x, Section = x, Detail = x });

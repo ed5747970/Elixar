@@ -95,6 +95,9 @@ namespace CDriveCleaner
             return Regex.Replace(sb.ToString(), @"\s+", " ").Trim();
         }
 
+        // a word that says nothing by itself ("how", "the", "do"...)
+        public static bool Stopword(string w) { return Stop.Contains(w ?? ""); }
+
         // ---------- matching ----------
 
         static readonly HashSet<string> Stop = new HashSet<string>(StringComparer.Ordinal) {
