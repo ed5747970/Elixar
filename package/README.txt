@@ -69,6 +69,11 @@ NEW IN 1.2.85
   reads them; the chat never changes anything. It also reads typos,
   splits two-part questions, follows up on the last topic and asks
   "do you mean...?" when a word could mean two things.
+- "Why is my PC slow?" and "What should I do?" give the top 3 steps for
+  this PC. It explains Windows' own files (hiberfil.sys, pagefile.sys,
+  WinSxS, AppData...) and every Cleaner item with a plain verdict, and
+  answers "Which apps take the most space?" and "What starts with
+  Windows?". When C: is almost full it says so when the chat opens.
 - Optional: smarter answers from your own local AI (Ollama on this PC,
   127.0.0.1 only), off until you tick it and confirm. An AI answer is
   plain text, marked as AI, shown with the guide's own answer, and not
