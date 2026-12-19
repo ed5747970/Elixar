@@ -93,6 +93,9 @@ namespace CDriveCleaner
     {
         public HelpEntry Topic;          // the last written answer given
         public string Intent = "";       // the last question about this PC's facts ("changes", "space"...)
+        public List<HelpRef> Refs = new List<HelpRef>();   // what the last list answer listed ("is the first one safe?")
+        public HelpRef LastRef;          // the one thing the last answer was about ("can I delete it?")
+        public bool RefsFresh;           // the last answer was that list, or about one of its things
     }
 
     // one turn: one or more answers (a question with two parts gets two), or a question back
@@ -169,7 +172,7 @@ namespace CDriveCleaner
                     var keep = turn.Parts.Where(r => r.Found).ToList();
                     var w = new HelpTurn();
                     var r1 = One(q, hebrew, once, ctx, w);
-                    if (r1.Found || keep.Count == 0)
+                    if (r1.Found && !r1.Clarify || keep.Count == 0)   // a "did you mean" for the whole question doesn't replace answered parts
                     {
                         turn.Parts = new List<HelpReply> { r1 }; turn.Choices = w.Choices; notes.Clear();
                         if (r1.Fixed.Length > 0 && r1.Found) notes.Add(r1.Fixed);
@@ -191,14 +194,42 @@ namespace CDriveCleaner
             // a question about this PC's own facts
             string intent = Intent(low);
             if (intent.Length == 0 && follow && ctx.Intent.Length > 0 && Range(low) != null) intent = ctx.Intent;   // "...and yesterday?"
+            bool action = Action(low);
+            // a folder or file path ("what is C:\\ProgramData\\Package Cache?")
+            string typedPath = HelpPath.FindPath(q);
+            if (typedPath != null)
+            {
+                var pr = HelpPath.Explain(typedPath, hebrew, facts("grew"));
+                if (pr != null)
+                {
+                    ctx.Refs = pr.Refs; ctx.LastRef = pr.Refs.Count > 0 ? pr.Refs[0] : null; ctx.RefsFresh = true; ctx.Intent = "";
+                    if (action) { pr.Action = true; pr.Lead = H("I can't do that from the chat: I only read and explain. Here's what it is:\n", "את זה אני לא יכול לעשות מהצ'אט: אני רק קורא ומסביר. הנה מה זה:\n"); }
+                    return pr;
+                }
+            }
+            // about one of the things the last answer listed ("is the first one safe?", "what about Chrome cache?", "can I delete it?")
+            if (intent.Length == 0 || Ordinal(low) >= 0 && M(low, @"\b(?:one|it|that|this)\b|^(?:the|is|what|tell|how|and|can|should|why|who)\b|^ה|^מה|^האם|^ו"))
+            {
+                var refd = Refer(low, ctx);
+                if (refd != null)
+                {
+                    var about = AboutRef(refd, low, facts);
+                    if (about != null) { ctx.LastRef = refd; ctx.RefsFresh = true; ctx.Intent = ""; return about; }
+                }
+            }
             if (intent.Length > 0)
             {
                 var live = Live(intent, low, facts(intent));
-                if (live != null) { ctx.Intent = intent; return live; }
+                if (live != null)
+                {
+                    ctx.Intent = intent;
+                    if (live.Refs.Count > 0) { ctx.Refs = live.Refs; ctx.LastRef = null; ctx.RefsFresh = true; } else ctx.RefsFresh = false;
+                    return live;
+                }
             }
+            ctx.RefsFresh = false;
 
             // asked to do something: the chat only explains, so the way to do it
-            bool action = Action(low);
             string doLead = H("I can't do that from the chat: I only read and explain, so nothing changes without you seeing it first. Here's how:\n",
                               "את זה אני לא יכול לעשות מהצ'אט: אני רק קורא ומסביר, כדי ששום דבר לא ישתנה בלי שתראו קודם. ככה עושים את זה:\n");
 
@@ -227,9 +258,39 @@ namespace CDriveCleaner
             }
 
             // everyday questions that only share a word with Elixar's answers ("what's the weather?" vs the Weather app)
-            if (M(low, @"\b(?:weather|forecast|news today|today's news|stock price|recipe|joke|poem|lyrics|football|soccer|basketball|president|capital of|horoscope)\b|מזג (?:ה)?אוויר|תחזית|חדשות היום|בדיחה|מתכון|כדורגל|שיר על")
+            if (M(low, @"\b(?:weather|forecast|news today|today's news|stock price|recipe|joke|poem|lyrics|football|soccer|basketball|president|capital of|horoscope)\b|\bwhat time is it\b|\bwhat(?:'s| is) the (?:time|date)\b|\bhow old are you\b|^what is (?:love|life|happiness|god)\b|\bmeaning of life\b|מזג (?:ה)?אוויר|תחזית|חדשות היום|בדיחה|מתכון|כדורגל|שיר על|מה השעה|(?:בן|בת) כמה (?:אתה|את)|מה זה אהבה")
                 && !M(low, @"\b(?:app|apps|remove|uninstall|delete|elixar|widget|copilot)\b|אפליקצי|להסיר|למחוק|הסרה"))
                 return new HelpReply { OffTopic = true, Text = HelpKb.OffTopicText(hebrew) };
+
+            // a wording you picked an answer for before ("Did you mean...?"): that answer, straight away
+            if (nearDepth == 0)
+            {
+                string learned = HelpLearn.Lookup(q);
+                if (learned != null)
+                {
+                    nearDepth++;
+                    try
+                    {
+                        var r5 = One(learned, hebrew, facts, ctx, null);
+                        if (r5.Found && !r5.Clarify)
+                        {
+                            r5.Lead = H("I took this as \u201C" + learned + "\u201D (you picked it last time):\n", "הבנתי את זה כ\u201C" + learned + "\u201D (בחרתם בזה בפעם הקודמת):\n") + r5.Lead;
+                            r5.Near = true; r5.Learned = true;
+                            return r5;
+                        }
+                    }
+                    finally { nearDepth--; }
+                }
+            }
+
+            // "my PC is bad", "something's wrong": too little to go on, so ask what it is (with the closest questions to click)
+            if (whole != null && Vague(low))
+            {
+                foreach (var e in VagueChoices) whole.Choices.Add(hebrew ? e[1] : e[0]);
+                ctx.Intent = ""; ctx.RefsFresh = false;
+                return new HelpReply { Found = true, Clarify = true, Text = H("What's going on with it? Pick the closest one, or tell me in a few words (like \"it's slow\" or \"C: is full\"):",
+                                                                              "מה קורה איתו? בחרו את הכי קרוב, או ספרו לי בכמה מילים (למשל \"הוא איטי\" או \"הכונן מלא\"):") };
+            }
 
             var r = HelpKb.Answer(q, hebrew);
             // a follow-up ("is it safe?", "how do I undo it?") is read with the last topic
@@ -251,9 +312,208 @@ namespace CDriveCleaner
                 var ask = new HelpReply { Found = true, Clarify = true, Fixed = r.Fixed, Text = H("Do you mean one of these?", "התכוונתם לאחת מאלה?") };
                 return ask;
             }
+            // a written answer about a feature, when the question is almost one about this PC ("whats my computers helth"):
+            // this PC's answer
+            if (r.Found && !r.Greeting && !follow && intent.Length == 0 && nearDepth == 0 && r.Entry != null && whole != null)
+            {
+                var near = Nearest(q, hebrew, 2);
+                if (near.Count > 0 && near[0].Value >= 0.8 && Intent(near[0].Key.Item2.ToLowerInvariant()).Length > 0)
+                {
+                    string own = (hebrew && r.Entry.QHe.Length > 0 ? r.Entry.QHe : r.Entry.Q);
+                    double ownScore = Nearest(q, hebrew, 8).Where(x => x.Key.Item1 == own).Select(x => x.Value).FirstOrDefault();
+                    if (ownScore < near[0].Value - 0.05)
+                    {
+                        nearDepth++;
+                        try
+                        {
+                            var r4 = One(near[0].Key.Item2, hebrew, facts, ctx, null);
+                            if (r4.Found && r4.Live)
+                            {
+                                r4.Lead = H("I took this as \u201C" + near[0].Key.Item1 + "\u201D:\n", "הבנתי את זה כ\u201C" + near[0].Key.Item1 + "\u201D:\n") + r4.Lead;
+                                r4.Near = true; return r4;
+                            }
+                        }
+                        finally { nearDepth--; }
+                    }
+                }
+            }
+            // no answer: a question Potionseller knows that is almost the same ("whcih foldr grew fastest", other words for it)
+            if (!r.Found && !r.Greeting && nearDepth == 0)
+            {
+                var near = Nearest(q, hebrew, 3);
+                // close ones that give the same answer about this PC ("which program..." and "which apps..."): one
+                var seenIntent = new HashSet<string>();
+                near = near.Where(c => { string i = Intent(c.Key.Item2.ToLowerInvariant()); return i.Length == 0 || seenIntent.Add(i); }).ToList();
+                bool oneMeaning = near.Count > 0 && near[0].Value >= 0.6 && Intent(near[0].Key.Item2.ToLowerInvariant()).Length > 0
+                                  && near.Skip(1).All(c => c.Value < near[0].Value - 0.06);
+                if (near.Count > 0 && (near[0].Value >= NearSure || oneMeaning) && (near.Count < 2 || near[0].Value - near[1].Value >= 0.06))
+                {
+                    nearDepth++;
+                    try
+                    {
+                        var r3 = One(near[0].Key.Item2, hebrew, facts, ctx, null);
+                        if (r3.Found && !r3.Clarify)
+                        {
+                            r3.Lead = H("I took this as \u201C" + near[0].Key.Item1 + "\u201D:\n", "הבנתי את זה כ\u201C" + near[0].Key.Item1 + "\u201D:\n") + r3.Lead;
+                            r3.Near = true;
+                            return r3;
+                        }
+                    }
+                    finally { nearDepth--; }
+                }
+                if (whole != null && near.Count > 0 && near[0].Value >= NearMaybe)
+                {
+                    foreach (var c in near.Where(c => c.Value >= NearMaybe && c.Value >= near[0].Value - 0.15).Take(3)) whole.Choices.Add(c.Key.Item1);
+                    return new HelpReply { Found = true, Clarify = true, Fixed = r.Fixed, Near = true, Text = H("I'm not sure I understood. Did you mean one of these?", "לא בטוח שהבנתי. התכוונתם לאחת מאלה?") };
+                }
+            }
             if (r.Found && !r.Greeting) ctx.Intent = "";   // "...and today?" after this is not about the earlier facts question
             if (action && r.Found) { r.Action = true; r.Lead = doLead; }
             return r;
+        }
+
+        // ---------- a question too vague to answer ----------
+
+        static readonly string[][] VagueChoices = {
+            new[] { "Why is my PC slow?", "למה המחשב שלי איטי?" }, new[] { "How much space can I free?", "כמה מקום אפשר לפנות?" },
+            new[] { "Why did my PC health drop?", "למה ציון הבריאות של המחשב ירד?" }, new[] { "What should I do?", "מה כדאי לי לעשות?" } };
+
+        public static bool Vague(string low)
+        {
+            low = Limit(low, true).Trim().TrimEnd('?', '!', '.', ' ');
+            if (low.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Length > 12) return false;
+            return M(low, @"^(?:my |the |this )?(?:pc|computer|laptop|machine|windows|system)(?: is| has| feels| seems| looks| keeps| got| has been| is being| does| acts| is acting)? ?(?:so |really |very |kinda |kind of |a bit |super )?(?:bad|weird|strange|broken|acting (?:up|weird|strange)|messed up|wrong|terrible|awful|garbage|trash|crap|a mess|not (?:right|ok|okay|good|great|working(?: right| well| properly)?)|not working|problems?|issues?|(?:a |some )?(?:problems?|issues?|trouble)|annoying|sick|dying|old)$")
+                || M(low, @"^(?:something(?:'s| is) (?:wrong|off|not right)(?: with (?:my |the |this )?(?:pc|computer|laptop|it))?|(?:i (?:have|got|need help with) )?(?:a |some )?(?:problem|issue|trouble)s?(?: with (?:my |the |this )?(?:pc|computer|laptop))?|help(?: me)?|(?:please |can you )?(?:help|fix) (?:me|my (?:pc|computer|laptop)|it)(?: please)?|it(?:'s| is)? (?:doesn't|does not|don't|isn't|is not) work(?:ing)?(?: (?:right|well|properly))?|my (?:pc|computer|laptop) sucks|(?:my )?(?:pc|computer|laptop) (?:help|problem|issue|trouble)s?|what(?:'s| is) (?:going on|happening)(?: with (?:my |the )?(?:pc|computer|laptop))?)$")
+                || M(low, @"^(?:ה)?מחשב (?:שלי )?(?:לא טוב|גרוע|דפוק|לא עובד(?: טוב)?|עושה (?:לי )?בעיות|משוגע|מעצבן|מת|הרוס|זבל|לא בסדר)$|^יש (?:לי )?(?:בעיה|בעיות)(?: (?:עם |ב)(?:ה)?מחשב(?: שלי)?)?$|^(?:עזרה|תעזור לי|תעזרי לי|עזור לי|תתקן (?:לי )?את (?:ה)?מחשב)$|^משהו (?:לא בסדר|לא תקין|מוזר)(?: (?:עם|ב)(?:ה)?מחשב)?$|^מה קורה (?:עם|ל)(?:ה)?מחשב(?: שלי)?$");
+        }
+
+        // ---------- follow-ups on what the last answer listed ----------
+
+        // "the first one", "the 2nd", "the last folder", "#3", "הראשון": its place in the list (-1 none, -2 the last)
+        static int Ordinal(string low)
+        {
+            if (M(low, @"\bthe (?:first|1st|top)(?: one| item| folder| app| program| thing)?\b(?! (?:time|thing to do|step|of all))|\b(?:first|1st|top) (?:one|item|folder|app|program)\b|#1\b|\bnumber (?:one|1)\b|(?:^|\s)(?:ה)?ראשון|(?:^|\s)(?:ה)?ראשונה")) return 0;
+            if (M(low, @"\bthe (?:second|2nd)\b|\b(?:second|2nd) (?:one|item|folder|app|program)\b|#2\b|\bnumber (?:two|2)\b|(?:^|\s)(?:ה)?שני(?:יה|ה)?(?=\s|\?|$)")) return 1;
+            if (M(low, @"\bthe (?:third|3rd)\b|\b(?:third|3rd) (?:one|item|folder|app|program)\b|#3\b|\bnumber (?:three|3)\b|(?:^|\s)(?:ה)?שלישי(?:ת)?(?=\s|\?|$)")) return 2;
+            if (M(low, @"\bthe (?:fourth|4th)\b|\b(?:fourth|4th) (?:one|item|folder|app|program)\b|#4\b|\bnumber (?:four|4)\b|(?:^|\s)(?:ה)?רביעי(?:ת)?(?=\s|\?|$)")) return 3;
+            if (M(low, @"\bthe (?:fifth|5th)\b|\b(?:fifth|5th) (?:one|item|folder|app|program)\b|#5\b|\bnumber (?:five|5)\b|(?:^|\s)(?:ה)?חמישי(?:ת)?(?=\s|\?|$)")) return 4;
+            if (M(low, @"\bthe (?:last|bottom) (?:one|item|folder|app|program|thing)\b|\bthe last\??$|(?:^|\s)האחרו(?:ן|נה)(?=\s|\?|$)")) return -2;
+            return -1;
+        }
+
+        static readonly HashSet<string> RefCommon = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+            "cache","caches","files","file","folder","folders","temp","temporary","data","logs","log","windows","microsoft","the","and","for","app","apps","update" };
+
+        // which of the last answer's things the question is about
+        static HelpRef Refer(string low, HelpContext ctx)
+        {
+            if (ctx == null || ctx.Refs == null || ctx.Refs.Count == 0) return null;
+            int n = low.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Length;
+            int o = Ordinal(low);
+            if (o != -1 && n <= 12 && ctx.RefsFresh)
+            {
+                if (o == -2) return ctx.Refs[ctx.Refs.Count - 1];
+                return o < ctx.Refs.Count ? ctx.Refs[o] : null;
+            }
+            // by name: every word of its name, or its own words beyond the common ones ("captures" for Videos\Captures)
+            var qt = Tokens(low).ToList();
+            HelpRef best = null; int bestHit = 0;
+            foreach (var r in ctx.Refs)
+            {
+                var nt = Tokens(r.Name).Where(t => t.Length >= 3).ToList();
+                if (nt.Count == 0) continue;
+                Func<string, bool> has = t => qt.Any(q => WordMatch(q, t) >= 0.85);
+                int hit = nt.Count(has);
+                bool all = hit == nt.Count, own = nt.Where(t => !RefCommon.Contains(t)).Any(has);
+                if ((all || own) && hit > bestHit) { best = r; bestHit = hit; }
+            }
+            if (best != null && n <= 14) return best;
+            // "can I delete it?", "is that safe?": the one the last answer was about, or the only one listed
+            if (ctx.RefsFresh && n <= 9 && M(low, @"\b(?:it|that|this|that one|this one)\b|(?:^|\s)(?:אותו|אותה|את זה|זה)(?=\s|\?|$)"))
+                return ctx.LastRef ?? (ctx.Refs.Count == 1 ? ctx.Refs[0] : null);
+            return null;
+        }
+
+        static HelpReply AboutRef(HelpRef rf, string low, Func<string, HelpFacts> facts)
+        {
+            bool safeAsk = M(low, @"\b(?:safe|ok|okay|delete|remove|clean|uninstall|turn (?:it |that )?off|disable|get rid)\b|בטוח|למחוק|להסיר|לנקות|לכבות");
+            switch (rf.Kind)
+            {
+                case "cleaner":
+                case "grew":
+                    {
+                        var it = HelpWin.FindItem(rf.Id.Length > 0 ? rf.Id : rf.Name) ?? HelpWin.FindItem(rf.Name);
+                        HelpReply r;
+                        if (it != null) r = ItemReply(it, facts("item"));
+                        else
+                        {
+                            var w = HelpWin.Find((rf.Id + " " + rf.Name).ToLowerInvariant());
+                            if (w != null) r = new HelpReply { Found = true, Score = 1, Coverage = 1, Page = w.Page, Title = (He ? w.NameHe : w.Name) + ": " + HelpWin.VerdictWords(w.Verdict, He), Text = He ? w.TextHe : w.Text };
+                            else
+                            {
+                                // not one Elixar has a written answer for: what the last scan said about it
+                                var fi = facts("item"); var si = fi == null ? null : fi.Items.FirstOrDefault(x => x.Name == rf.Id || x.Name == rf.Name);
+                                r = new HelpReply { Found = true, Score = 1, Coverage = 1, Page = rf.Kind == "grew" ? "dashboard" : "cleaner", Title = rf.Name + (si != null && si.TierKnown ? ": " + TierName(si.Tier) : "") };
+                                r.Text = si != null ? H("Your last scan found " + Fs.Fmt(si.Size) + " of it. The Cleaner shows exactly what it removes when you click its row; nothing goes until you tick it and click \"Clean selected\".",
+                                                        "הסריקה האחרונה מצאה ממנו " + Fs.Fmt(si.Size) + ". המנקה מראה בדיוק מה הוא מוחק כשלוחצים על השורה שלו; שום דבר לא נמחק עד שמסמנים ולוחצים \"נקה את המסומנים\".")
+                                                    : H("The Dashboard's \"Growing fast\" shows who writes there and what's safe to do with it.", "\"גדל מהר\" בלוח הבקרה מראה מי כותב שם ומה בטוח לעשות עם זה.");
+                            }
+                        }
+                        if (rf.Kind == "grew")
+                        {
+                            var f = facts("grew"); var c = f == null ? null : f.Grew.FirstOrDefault(x => x.Id == rf.Id);
+                            if (c != null) r.Text = H(N(c.Name) + " grew " + Fs.Fmt(c.Bytes) + " in about a week (now " + Fs.Fmt(c.Now) + ").", N(c.Name) + " גדל ב-" + Fs.Fmt(c.Bytes) + " בערך בשבוע (עכשיו " + Fs.Fmt(c.Now) + ").") + "\n" + r.Text;
+                        }
+                        r.Live = true;
+                        return r;
+                    }
+                case "folder":
+                    {
+                        var r = HelpPath.Explain(rf.Path, He, facts("grew"));
+                        if (r == null) return null;
+                        r.Live = true; return r;
+                    }
+                case "app":
+                    {
+                        var f = facts("apps");
+                        var a = f == null ? null : f.Apps.FirstOrDefault(x => x.Name == rf.Id) ?? f.Apps.FirstOrDefault(x => string.Equals(x.Name, rf.Name, StringComparison.OrdinalIgnoreCase));
+                        if (a == null) return null;
+                        var r = new HelpReply { Found = true, Live = true, Score = 1, Coverage = 1, Page = "apps", Title = Cut(NameText.Plain(a.Name)) };
+                        var l = new List<string>();
+                        l.Add(H("Size: " + Fs.Fmt(a.Size) + (string.IsNullOrEmpty(a.Publisher) ? "" : " · by " + Cut(NameText.Plain(a.Publisher))) + (string.IsNullOrEmpty(a.Version) ? "" : " · version " + Cut(NameText.Plain(a.Version))) + ".",
+                                "גודל: " + Fs.Fmt(a.Size) + (string.IsNullOrEmpty(a.Publisher) ? "" : " · של " + Cut(NameText.Plain(a.Publisher))) + (string.IsNullOrEmpty(a.Version) ? "" : " · גרסה " + Cut(NameText.Plain(a.Version))) + "."));
+                        if (a.LastUsed.HasValue) l.Add(H("Last used " + When(a.LastUsed.Value, f.Now) + ".", "שימוש אחרון: " + When(a.LastUsed.Value, f.Now) + "."));
+                        else if (a.HasExe) l.Add(H("Windows has no record of it being used lately.", "ל-Windows אין תיעוד שהשתמשו בה לאחרונה."));
+                        if (a.Installed.HasValue) l.Add(H("Installed " + a.Installed.Value.ToString("d MMM yyyy", CultureInfo.InvariantCulture) + ".", "הותקנה ב-" + a.Installed.Value.ToString("d.M.yyyy", CultureInfo.InvariantCulture) + "."));
+                        l.Add(safeAsk ? H("To remove it, use Uninstall in Apps: it runs the program's own uninstaller. Don't delete its folder by hand (that leaves it half installed). If you still use it, keep it.",
+                                          "כדי להסיר אותה, השתמשו ב'הסר' באפליקציות: זה מריץ את מסיר ההתקנה של התוכנה עצמה. אל תמחקו את התיקייה שלה ידנית (זה משאיר אותה מותקנת חלקית). אם אתם עדיין משתמשים בה, השאירו אותה.")
+                                      : H("Apps shows it with the rest; Uninstall runs the program's own uninstaller.", "'אפליקציות' מציג אותה עם השאר; הסרה מריצה את מסיר ההתקנה של התוכנה עצמה."));
+                        r.Text = string.Join("\n", l);
+                        return r;
+                    }
+                case "startup":
+                    {
+                        var f = facts("startup-now");
+                        var e = f == null ? null : f.Startup.FirstOrDefault(x => x.Name == rf.Id);
+                        if (e == null) return null;
+                        var r = new HelpReply { Found = true, Live = true, Score = 1, Coverage = 1, Page = "tools", Title = Cut(NameText.Plain(e.Name)) };
+                        var l = new List<string> { H("It starts with Windows" + (e.Enabled ? "" : " (turned off now)") + ".", "היא עולה עם Windows" + (e.Enabled ? "" : " (כבויה עכשיו)") + ".") };
+                        var d = f.Report == null || f.Report.Facts == null ? null : f.Report.Facts.Startup;
+                        if (d != null)
+                        {
+                            string file = System.IO.Path.GetFileName(e.File ?? "");
+                            var imp = d.Apps.Values.FirstOrDefault(x => file.Length > 0 && string.Equals(x.File, file, StringComparison.OrdinalIgnoreCase) || x.Friendly.Length > 0 && x.Friendly.IndexOf(e.Name, StringComparison.OrdinalIgnoreCase) >= 0);
+                            if (imp != null && imp.Times > 0) l.Add(H("It adds about " + (imp.AvgMs / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " s to each start.", "היא מוסיפה בערך " + (imp.AvgMs / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + " שניות לכל עלייה."));
+                        }
+                        if (!string.IsNullOrEmpty(e.Signer)) l.Add(H("Signed by " + Cut(NameText.Plain(e.Signer)) + ".", "חתומה על ידי " + Cut(NameText.Plain(e.Signer)) + "."));
+                        if (e.Flag != StartupFlag.Ok && !string.IsNullOrEmpty(e.Why)) l.Add(H("Elixar noticed: ", "Elixar שם לב: ") + Cut(NameText.Plain(e.Why)));
+                        l.Add(H("Turning it off only stops it starting with Windows: the app still works when you open it, and Tools > Startup can turn it back on.",
+                                "כיבוי רק מונע ממנה לעלות עם Windows: האפליקציה עדיין עובדת כשפותחים אותה, ובכלים > הפעלה אפשר להדליק אותה שוב."));
+                        r.Text = string.Join("\n", l);
+                        return r;
+                    }
+            }
+            return null;
         }
 
         // ---------- suggestions while typing ----------
@@ -270,6 +530,189 @@ namespace CDriveCleaner
             new[] { "What starts with Windows?", "מה עולה עם Windows?" }, new[] { "What is hiberfil.sys?", "מה זה hiberfil.sys?" },
             new[] { "What is WinSxS?", "מה זה WinSxS?" }, new[] { "Can I delete the AppData folder?", "אפשר למחוק את תיקיית AppData?" },
             new[] { "When did I last scan?", "מתי סרקתי לאחרונה?" }, new[] { "What version is this?", "איזו גרסה זו?" } };
+
+        // ---------- a question almost like one Potionseller knows ----------
+
+        [ThreadStatic] static int nearDepth;
+        public const double NearSure = 0.74, NearMaybe = 0.5;
+
+        // more ways people ask about this PC (matched, never shown as suggestions); each with its question in Hebrew
+        static readonly string[][] Known = {
+            new[] { "Which folder grew the fastest?", "איזו תיקייה גדלה הכי מהר?" }, new[] { "Which folders got bigger?", "אילו תיקיות גדלו?" },
+            new[] { "Why do I have less space than before?", "למה יש לי פחות מקום מקודם?" }, new[] { "Where did my space go?", "לאן נעלם המקום?" },
+            new[] { "Which folder is the biggest?", "איזו תיקייה הכי גדולה?" }, new[] { "What are the largest files?", "מה הקבצים הכי גדולים?" },
+            new[] { "Which program takes the most space?", "איזו תוכנה תופסת הכי הרבה מקום?" }, new[] { "How much free space do I have?", "כמה מקום פנוי יש לי?" },
+            new[] { "How long until my drive is full?", "עוד כמה זמן הכונן יתמלא?" }, new[] { "Why is my PC slow to start?", "למה המחשב עולה לאט?" },
+            new[] { "How long does my PC take to start?", "כמה זמן לוקח למחשב לעלות?" }, new[] { "Why is my computer freezing?", "למה המחשב נתקע?" },
+            new[] { "Is my computer healthy?", "האם המחשב שלי תקין?" }, new[] { "What can I still get back?", "מה אני יכול עוד לשחזר?" },
+            new[] { "What changed on my PC?", "מה השתנה במחשב?" }, new[] { "When was the last clean?", "מתי היה הניקוי האחרון?" },
+            new[] { "How much can I clean right now?", "כמה אפשר לנקות עכשיו?" }, new[] { "Is my PC faster now?", "המחשב מהיר יותר עכשיו?" },
+            new[] { "What do you recommend?", "מה אתה ממליץ?" }, new[] { "Am I up to date?", "האם אני מעודכן?" } };
+
+        // the known questions (shown text, text to answer, its words); their words as typed; how rare each word is among them
+        static List<Tuple<string, string, List<string>>> nearWords; static bool nearPoolHe;
+        static List<string> nearVocab;
+        static Dictionary<string, double> nearWeight;
+        static readonly object nearGate = new object();
+
+        // little words that say nothing about what's asked (question words count, a little: see NearW)
+        static readonly HashSet<string> NearStop = new HashSet<string>(StringComparer.Ordinal) {
+            "a","an","the","is","are","am","was","were","be","been","being","do","does","did","doing","i","im","me","you","your","it","its",
+            "of","to","in","on","at","for","and","or","but","can","could","would","should","will","this","that","these","those","there","here","have","has","had",
+            "so","please","just","about","with","from","by","as","if","then","than","also","any","some","s","t","ll","ve","re","d","m","us","we","our","elixar","tell",
+            "של","את","זה","זו","יש","לי","אני","האם","על","עם","גם","הוא","היא","כל","אם","או","אבל","שלי","בבקשה" };
+        static readonly HashSet<string> NearAsk = new HashSet<string>(StringComparer.Ordinal) {
+            "what","which","why","how","when","where","who","whats","מה","למה","איך","מתי","איפה","כמה","איזה","איזו","אילו" };
+
+        static IEnumerable<string> Tokens(string t)
+        {
+            return Regex.Split(Limit(t, true).Replace("\u2019", "'").Replace("'s ", " ").Replace("'", ""), @"[^\p{L}\p{N}]+", RegexOptions.None, TimeSpan.FromMilliseconds(200)).Where(x => x.Length > 0);
+        }
+
+        // words that ask the same thing here
+        static readonly Dictionary<string, string> NearSame = new Dictionary<string, string>(StringComparer.Ordinal) {
+            {"largest","biggest"},{"heaviest","biggest"},{"hugest","biggest"},{"bigest","biggest"},{"most","biggest"},
+            {"grow","grew"},{"grows","grew"},{"growing","grew"},{"grown","grew"},{"bigger","grew"},{"increased","grew"},{"increasing","grew"},
+            {"blowing","grew"},{"ballooning","grew"},{"exploding","grew"},{"expanded","grew"},{"expanding","grew"},
+            {"program","app"},{"programs","app"},{"apps","app"},{"software","app"},{"application","app"},{"applications","app"},{"games","app"},{"game","app"},
+            {"folders","folder"},{"directory","folder"},{"directories","folder"},{"files","file"},
+            {"computer","pc"},{"laptop","pc"},{"computers","pc"},{"machine","pc"},
+            {"room","space"},{"storage","space"},{"laggy","slow"},{"lag","slow"},{"lagging","slow"},{"sluggish","slow"},{"slw","slow"},
+            {"boot","start"},{"startup","start"},{"booting","start"},{"starting","start"},
+            {"גדלה","גדל"},{"גדלו","גדל"},{"תיקיות","תיקייה"},{"תוכנות","תוכנה"},{"אפליקציה","תוכנה"},{"אפליקציות","תוכנה"} };
+
+        static List<string> NearTokens(IEnumerable<string> tokens)
+        {
+            var l = new List<string>();
+            foreach (var t0 in tokens)
+            {
+                string t = t0, same;
+                if (NearStop.Contains(t)) continue;
+                if (NearSame.TryGetValue(t, out same)) t = same;
+                string st = NearAsk.Contains(t) || NearSame.ContainsValue(t) ? t : HelpKb.Stem(t);
+                if (st.Length == 0 || NearStop.Contains(st)) continue;
+                if (!l.Contains(st)) l.Add(st);
+            }
+            return l;
+        }
+
+        static List<Tuple<string, string, List<string>>> NearPool(bool hebrew)
+        {
+            lock (nearGate)
+            {
+                if (nearWords != null && nearPoolHe == hebrew) return nearWords;
+                var l = new List<Tuple<string, string, List<string>>>();
+                Action<string, string> add = (en, he) =>
+                {
+                    string shown = hebrew && !string.IsNullOrEmpty(he) ? he : en;
+                    foreach (var t in new[] { en, he }) if (!string.IsNullOrEmpty(t)) l.Add(Tuple.Create(shown, t, NearTokens(Tokens(t))));
+                };
+                foreach (var e in HelpKb.Entries.Where(e => !e.FromGuide)) add(e.Q, e.QHe);
+                foreach (var e in Examples.Concat(Known)) add(e[0], e[1]);
+                l = l.Where(x => x.Item3.Count > 0).ToList();
+                var df = new Dictionary<string, int>(StringComparer.Ordinal);
+                foreach (var x in l) foreach (var w in x.Item3) { int n; df.TryGetValue(w, out n); df[w] = n + 1; }
+                var wt = new Dictionary<string, double>(StringComparer.Ordinal);
+                foreach (var kv in df) wt[kv.Key] = NearAsk.Contains(kv.Key) ? 0.4 : Math.Log(1.0 + l.Count / (double)kv.Value);
+                nearVocab = l.SelectMany(x => Tokens(x.Item2)).Where(t => t.Length >= 3 && !NearStop.Contains(t)).Distinct().ToList();
+                nearWeight = wt; nearWords = l; nearPoolHe = hebrew;
+                return nearWords;
+            }
+        }
+
+        static double NearW(string w)
+        {
+            double d; if (nearWeight != null && nearWeight.TryGetValue(w, out d)) return d;
+            return NearAsk.Contains(w) ? 0.4 : Math.Log(1.0 + (nearWords == null ? 50 : nearWords.Count));   // a word no known question has: it counts fully
+        }
+
+        // the question's words, each typo corrected to a word the known questions use; a misspelt little word is left out
+        static List<string> NearQuestionWords(string q, bool hebrew)
+        {
+            NearPool(hebrew);
+            var keep = new List<string>();
+            foreach (var t in Tokens(q).Take(30))
+            {
+                if (NearStop.Contains(t) || NearAsk.Contains(t)) { keep.Add(t); continue; }
+                string w = t;
+                if (t.Length >= 3 && !nearVocab.Contains(t))
+                {
+                    int lim = t.Length >= 7 ? 2 : 1; string best = null; int bd = lim + 1;
+                    foreach (var v in nearVocab)
+                    {
+                        if (v[0] != t[0] || Math.Abs(v.Length - t.Length) > lim || Math.Max(v.Length, t.Length) < 4) continue;
+                        int d = HelpKb.Distance(t, v, lim);
+                        if (d < bd) { bd = d; best = v; }
+                    }
+                    if (best != null) w = best;
+                    else if (HelpKb.LikeStopword(t) || NearStop.Any(x => x.Length >= 3 && x[0] == t[0] && Math.Abs(x.Length - t.Length) <= 1 && HelpKb.Distance(t, x, 1) <= 1)) continue;
+                    else
+                    {
+                        var ask = NearAsk.FirstOrDefault(x => x.Length >= 3 && Math.Abs(x.Length - t.Length) <= 1 && HelpKb.Distance(t, x, 1) <= 1);
+                        if (ask != null) w = ask;
+                    }
+                }
+                keep.Add(w);
+            }
+            return NearTokens(keep).Take(20).ToList();
+        }
+
+        static List<string> Pairs(List<string> w) { var l = new List<string>(); for (int i = 0; i + 1 < w.Count; i++) l.Add(w[i] + " " + w[i + 1]); return l; }
+
+        // one of Potionseller's own questions (a written answer's, an example, a known way to ask, a "what's going on?" choice)
+        public static bool KnownQuestion(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
+            try
+            {
+                foreach (bool he in new[] { false, true })
+                    if (NearPool(he).Any(x => x.Item1 == text || x.Item2 == text)) return true;
+                return VagueChoices.Any(v => v[0] == text || v[1] == text);
+            }
+            catch { return false; }
+        }
+
+        // how well one word matches another: the same, a typo away, or one starts the other
+        static double WordMatch(string a, string b)
+        {
+            if (a == b) return 1;
+            int la = a.Length, lb = b.Length, m = Math.Max(la, lb);
+            if (Math.Min(la, lb) >= 4 && (a.StartsWith(b, StringComparison.Ordinal) || b.StartsWith(a, StringComparison.Ordinal))) return 0.8;
+            if (m >= 5 && Math.Abs(la - lb) <= 1 && HelpKb.Distance(a, b, 1) <= 1) return 0.85;
+            if (m >= 8 && Math.Abs(la - lb) <= 2 && HelpKb.Distance(a, b, 2) <= 2) return 0.7;
+            return 0;
+        }
+
+        // the known questions closest to q, best first, with how close (0..1: both questions' words matched both ways,
+        // rare words counting more than common ones)
+        public static List<KeyValuePair<Tuple<string, string>, double>> Nearest(string q, bool hebrew, int max)
+        {
+            var res = new List<KeyValuePair<Tuple<string, string>, double>>();
+            try
+            {
+                var qw = NearQuestionWords(q, hebrew);
+                int qContent = qw.Count(w => !NearAsk.Contains(w));
+                if (qContent == 0) return res;
+                var best = new Dictionary<string, KeyValuePair<Tuple<string, string>, double>>();
+                foreach (var c in NearPool(hebrew))
+                {
+                    var cw = c.Item3;
+                    int hits = qw.Count(w => !NearAsk.Contains(w) && cw.Any(x => WordMatch(w, x) > 0));
+                    if (hits == 0 || qContent >= 2 && hits < 2) continue;   // one shared word isn't the same question
+                    double a = qw.Sum(w => NearW(w) * cw.Max(x => WordMatch(w, x))), b = cw.Sum(x => NearW(x) * qw.Max(w => WordMatch(w, x)));
+                    double score = (a + b) / (qw.Sum(w => NearW(w)) + cw.Sum(x => NearW(x)));
+                    // the words in the same order count a little ("how much free space" is not "how much space can I free")
+                    var qb = Pairs(qw); var cb = Pairs(cw);
+                    if (qb.Count > 0 && cb.Count > 0) score = 0.85 * score + 0.15 * (2.0 * qb.Count(x => cb.Contains(x)) / (qb.Count + cb.Count));
+                    KeyValuePair<Tuple<string, string>, double> old;
+                    if (!best.TryGetValue(c.Item1, out old) || score > old.Value)
+                        best[c.Item1] = new KeyValuePair<Tuple<string, string>, double>(Tuple.Create(c.Item1, c.Item2), score);
+                }
+                res = best.Values.OrderByDescending(x => x.Value).ThenBy(x => x.Key.Item1, StringComparer.Ordinal).Take(max).ToList();
+            }
+            catch (Exception) { res.Clear(); }
+            return res;
+        }
 
         public static List<string> Ahead(string typed, bool hebrew, int max)
         {
@@ -316,6 +759,8 @@ namespace CDriveCleaner
                 {
                     string low = p.ToLowerInvariant();
                     if (Intent(low).Length > 0) return true;
+                    if (HelpPath.FindPath(p) != null) return true;   // reads the folder
+                    if (ctx != null && ctx.Refs.Count > 0 && Refer(low, ctx) != null) return true;
                     if (HelpWin.Find(low) == null && (ItemAsk(low) || Action(low) || HelpKb.Words(p).Count <= 3 && !M(low, @"^how\b|^איך\s")) && HelpWin.FindItem(p) != null) return true;   // its size in the last scan
                     if (ctx != null && ctx.Intent.Length > 0 && FollowUp(low) && Range(low) != null) return true;
                 }
@@ -389,6 +834,8 @@ namespace CDriveCleaner
             if (M(low, @"\bwhy (?:did|has|is) (?:my |the )?(?:pc(?:'s)? |computer(?:'s)? )?health(?: score)? (?:drop|dropped|go down|gone down|went down|fall|fallen|fell|low|so low|lower)\b|\bwhy is my (?:pc(?:'s)? |computer(?:'s)? )?(?:health|score) (?:low|bad|lower|so low)\b|\bwhat lowered my (?:pc )?(?:health|score)\b")
                 || M(low, @"למה (?:ה)?(?:ציון|בריאות)[^?]{0,40}?(?:ירד|נמוך|נמוכה|ירדה)"))
                 return "health-why";
+            string early = Early(low);
+            if (early.Length > 0) return early;
             if (M(low, @"\bwhen will (?:my |the )?(?:drive|disk|c:?|it|storage|ssd|hard drive)\b.*\bfull\b|\b(?:is|are) (?:my |the )?(?:drive|disk|c:?|space|storage|hard drive|ssd)\b.*\bfill\w*|\bhow (?:fast|quickly) (?:is|does|am) (?:my |the |i )?(?:drive|disk|c:?|space|storage|losing)\b|\b(?:space|storage) (?:trend|over time|history)\b|\bhow much (?:space|room|storage) (?:did|have) i lost?\b|\bwill i run out\b|\bam i losing (?:space|storage)\b")
                 || M(low, @"מתי (?:ה)?(?:כונן|דיסק|מקום)\b.*(?:יתמלא|ייגמר|מלא)|(?:ה)?(?:כונן|דיסק) (?:מתמלא|הולך ומתמלא)|כמה מהר (?:ה)?(?:כונן|מקום|דיסק)|(?:ה)?מקום (?:הולך ו)?(?:נגמר|יורד)"))
                 return "trend";
@@ -413,10 +860,10 @@ namespace CDriveCleaner
             if (M(low, @"\bhow much\b.*\b(?:can|could|should) (?:i|you|elixar|we)\b.*\b(?:free|clean|get back|save|remove|delete|recover)|\bhow much (?:space |room |storage )?(?:is )?(?:there )?to (?:free|clean)|\bwhat can (?:i|elixar|you) (?:free|clean)\b|\bhow much (?:junk|garbage|clutter)\b")
                 || M(low, @"כמה\s+(?:מקום\s+)?(?:אפשר|אני יכול|ניתן|אפשרי)\s+(?:לפנות|לנקות|לחסוך)|כמה זבל|מה אפשר לנקות אצלי|מה אפשר לפנות"))
                 return "can-free";
-            if (M(low, @"\bhow much (?:free )?(?:space|room|storage|disk)\b(?!.*\b(?:freed|cleaned|saved)\b)|\b(?:space|room|storage) (?:left|remaining)\b|\bfree space (?:do i have|is there|left)\b|\b(?:my )?(?:disk|drive|c:?) (?:is )?(?:almost |nearly )?full\b|\brunning out of (?:space|room|storage)\b|\bhow full is\b")
+            if (M(low, @"\bhow much (?:free )?(?:space|room|storage|disk)\b(?!.*\b(?:freed|cleaned|saved)\b)|\b(?:space|room|storage) (?:left|remaining)\b|\bfree space (?:do i have|is there|left)\b|\b(?:my )?(?:disk|drive|c:?|pc|computer|laptop|ssd|hard drive) (?:is )?(?:almost |nearly |completely |totally |so )?full\b|\brunning out of (?:space|room|storage)\b|\bhow full is\b")
                 || M(low, @"כמה\s+מקום\s+(?:פנוי|נשאר|יש)|כמה פנוי|הכונן (?:שלי )?(?:כמעט )?מלא|נגמר (?:לי )?המקום|כמה מקום נשאר"))
                 return "space";
-            if (M(low, @"^(?:what|which)\b.*\b(?:takes?|taking|uses?|using|eats?|eating|fills?|filling|hogs?|hogging)\b.*\b(?:space|room|storage|drive|disk|c:?)\b|\bwhat(?:'s| is) (?:the )?biggest\b|\bbiggest (?:things?|items?|files?|folders?)\b")
+            if (M(low, @"^(?:what|which)\b.*\b(?:takes?|taking|uses?|using|eats?|eating|fills?|filling|hogs?|hogging)\b.*\b(?:space|room|storage|drive|disk|c:?)\b|\bwhat(?:'s| is) (?:the )?biggest\b(?! (?:risk|problem|difference|issue|mistake|advantage|benefit|reason|danger|change|feature|downside|upside)s?\b)|\bbiggest (?:things?|items?|files?|folders?)\b")
                 || M(low, @"^מה\s+(?:תופס|לוקח|ממלא|אוכל)|מה הכי גדול|הדברים הכי גדולים"))
                 return "biggest";
             if (M(low, @"\bhow much (?:space |room |storage |gb )?(?:has|have|did) (?:elixar|it|you|i|we) (?:free|clean|sav|recover)|\bhow much (?:have|has) (?:been )?(?:freed|cleaned|saved)\b|\btotal (?:freed|saved|cleaned)\b|\bwhat (?:has|did) elixar (?:achieve|accomplish|save)")
@@ -440,6 +887,60 @@ namespace CDriveCleaner
             if (M(low, @"\bwhat version\b|\bwhich version\b|\bversion (?:of elixar|do i have|is this)\b|\bam i up to date\b|\bis (?:elixar|this|it) up to date\b")
                 || M(low, @"איזו גרסה|מה הגרסה|הגרסה (?:של|שלי)|האם (?:אני|Elixar) מעודכן"))
                 return "version";
+            return Meaning(low);
+        }
+
+        // ---------- the meaning of a question, when the patterns above don't match its words ----------
+        // "which folder grew the fastest?", "largest files on my computer", "why does my computer lag": a word for what's
+        // asked (grew, biggest, slow...) together with a word for something on this PC (folder, drive, app, PC...).
+        const string GrowEn = @"\b(?:grew|grow(?:s|ing|n)?|bigger|increas(?:e|ed|es|ing)|expand(?:ed|ing|s)?|swell(?:ed|ing|s)?|balloon(?:ed|ing|s)?)\b|\bmore (?:space|room|gb|storage) than\b|\bmore and more (?:space|room|storage)\b";
+        const string GrowHe = @"(?:^|\s)(?:ה)?(?:גדל|גדלה|גדלו|גדלות|גדלים|תופח|תופחת|תפח|תפחה|תפחו|הולך וגדל|הולכת וגדלה)(?=\s|\?|$)|יותר מקום מ";
+        const string LostEn = @"\bless (?:free )?(?:space|room|storage) than\b|\blost (?:\d+ ?)?(?:gb|gigabytes?|space|room|storage)\b|\b(?:free )?(?:space|room|storage) (?:go|goes|went|gone|is going|keeps going|going) down\b|\btook (?:my|all my|the) (?:space|room|storage)\b|\b(?:ate|eat|eating|eats) (?:my|all my) (?:space|room|storage)\b";
+        const string LostHe = @"פחות מקום מ|(?:ה)?מקום (?:ירד|נעלם|הלך)|איבדתי (?:\d+ )?(?:ג'יגה|GB|מקום)";
+        const string ThingEn = @"\b(?:folders?|files?|director(?:y|ies)|drive|disk|ssd|c:?|space|room|storage|apps?|programs?|software|applications?|games?|which|what|where|something|anything|pc|computer|laptop)\b";
+        const string ThingHe = @"תיקי|קובץ|קבצים|כונן|דיסק|מקום|תוכנ|אפליקצי|משחק|מה |איזה|איזו|אילו|מחשב";
+        const string AppEn = @"\b(?:apps?|programs?|software|applications?|games?)\b";
+        const string AppHe = @"תוכנה|תוכנות|אפליקציה|אפליקציות|משחק|משחקים";
+        const string BigEn = @"\b(?:biggest|largest|heaviest|hugest)\b|\b(?:the )?most (?:space|room|storage|gb|disk)\b|\bhog(?:s|ging)?\b|\b(?:takes?|taking|uses?|using) (?:up )?(?:so much|a lot of|all (?:my |the )?)(?:space|room|storage)\b";
+        const string BigHe = @"הכי (?:גדול|גדולה|גדולים|גדולות|כבד|כבדה|כבדים|כבדות)|הכי הרבה מקום|(?:תופס|תופסת|תופסים|לוקח|לוקחת|לוקחים) (?:את )?(?:כל )?(?:ה)?מקום";
+        const string PcEn = @"\b(?:pc|computer|laptop|windows|machine|system|it)\b";
+        const string SlowEn = @"\b(?:slow(?:s|er|ly)?|lag(?:s|gy|ging)?|sluggish|freez\w*|froze|hang(?:s|ing)?|stutter\w*|crawl\w*|takes? (?:so |too )?long|takes? forever)\b";
+        const string SlowHe = @"איטי|איטית|נתקע|נתקעת|תקוע|כבד|לאט|לוקח (?:המון|הרבה|יותר מדי) זמן";
+        const string BootEn = @"\b(?:boot(?:s|ing|up)?|start(?:s|ing)?(?: ?up)?|startup|turn(?:s|ing)? on|log(?:s|ging)? ?in)\b";
+        const string BootHe = @"עולה|לעלות|עלייה|אתחול|הפעלה|נדלק|להידלק";
+
+        // checks that come before the patterns: a growth or time-to-full question would otherwise be read as "space" or "biggest"
+        static string Early(string low)
+        {
+            bool why = M(low, @"^(?:why|how come|what happened)\b|\bwhat happened\b|^למה|^מה קרה|מה קרה");
+            // "how long until my disk is full?", "is my free space going down?": the trend
+            if (M(low, @"\b(?:until|till|before|when)\b.*\bfull\b|\b(?:days|weeks|months) (?:until|till|left before|before)\b|\b(?:is|are) (?:my |the )?(?:free )?(?:space|room|storage) (?:going|getting) (?:down|smaller|less)\b|\bkeep(?:s)? (?:losing|filling)\b")
+                || M(low, @"עוד כמה (?:ימים|זמן) (?:עד ש)?(?:ה)?(?:כונן|דיסק|מקום)|(?:ה)?מקום (?:הולך ו)?(?:קטן|יורד)(?!.*למה)"))
+                if (!why) return "trend";
+            // "which folder grew the fastest?", "why do I have less space than yesterday?": what grew
+            if ((M(low, GrowEn) || M(low, GrowHe)) && (M(low, ThingEn) || M(low, ThingHe)) && !M(low, @"\bhealth|score\b|ציון|בריאות")) return "grew";
+            if (M(low, LostEn) || M(low, LostHe)) return "grew";
+            // "why is my computer slow to start?": the startup, not the PC in general
+            if (M(low, SlowEn) && M(low, @"\b(?:slow|long|forever|ages) (?:to|at|on|when|while) (?:start|boot|turn on|log ?in|load windows)|\b(?:boot(?:s|ing|up)?|startup|start-up)\b")) return "startup-now";
+            // "when was the last clean?" is the last scan, not the list of changes
+            if (M(low, @"^when (?:was|did|is)\b.*\b(?:last|latest|recent)\b|^when did (?:i|you|elixar|we) (?:last )?(?:scan|clean|check)") && M(low, @"\b(?:scan|clean|check)\w*")) return "last-scan";
+            // "which app takes the most space?": the apps, not the biggest items
+            if ((M(low, BigEn) || M(low, BigHe) || M(low, @"\b(?:takes?|taking|uses?|using|eats?|eating) (?:up )?(?:the )?most\b")) && (M(low, AppEn) || M(low, AppHe))) return "apps";
+            return "";
+        }
+
+        // the last try, after every pattern: the meaning of the words
+        static string Meaning(string low)
+        {
+            bool pc = M(low, PcEn) || M(low, @"מחשב|Windows|ווינדוס|לפטופ"), slow = M(low, SlowEn) || M(low, SlowHe);
+            bool boot = M(low, BootEn) || M(low, BootHe);
+            if (slow && boot && !M(low, @"\b(?:app|program)s? (?:starts?|opens?)\b")) return "startup-now";
+            if (slow && (pc || M(low, @"^(?:why|how come)\b|^למה"))) return "slow";
+            if ((M(low, BigEn) || M(low, BigHe)) && (M(low, ThingEn) || M(low, ThingHe)) && !M(low, @"\b(?:biggest|largest) (?:risk|problem|difference|issue|mistake|advantage|benefit|reason|danger|change|feature|downside|upside)s?\b")) return (M(low, AppEn) || M(low, AppHe)) ? "apps" : "biggest";
+            if (M(low, @"\b(?:restore|get back|bring back|recover|undo)\b.*\b(?:clean(?:ed)?|delet(?:ed|e)|remov(?:ed|e)|wip(?:ed|e)|lost)\b|\bcan i (?:still )?(?:restore|recover|undo)\b")
+                || M(low, @"(?:לשחזר|להחזיר|לשחזור)\b.*(?:ניקיתי|נמחק|מחקתי|נוקה|הוסר)")) return "undo";
+            // "is my laptop healthy?" is about this PC; "what is PC health?" is about the feature (the guide answers it)
+            if (M(low, @"\bhealthy\b.*\b(?:my|this) (?:pc|computer|laptop|machine)\b|\b(?:my|this) (?:pc|computer|laptop|machine)(?:'s)? health\b|\bhealth of (?:my|this)\b|\b(?:is|how(?:'s| is)?) (?:my|this) (?:pc|computer|laptop|machine)\b.*\bhealth")) return "health";
             return "";
         }
 
@@ -584,10 +1085,22 @@ namespace CDriveCleaner
             return r;
         }
 
-        static HelpReply GrewReply(HelpFacts f)
+        static HelpReply GrewReply(HelpFacts f, string low = "")
         {
             var r = new HelpReply { Found = true, Live = true, Score = 1, Coverage = 1, Page = "dashboard", Title = H("What grew lately", "מה גדל לאחרונה") };
             string g = GrewLines(f, 6);
+            foreach (var c in f.Grew.Take(6)) r.Refs.Add(new HelpRef("grew", N(c.Name), c.Id));
+            foreach (var x in f.Fast.OrderByDescending(x => x.Grew).Take(Math.Max(0, 6 - r.Refs.Count))) r.Refs.Add(new HelpRef("folder", Cut(NameText.Plain(FolderGrowth.ShortPath(x.Path))), "", x.Path));
+            // "which folder grew the fastest?": name the fastest first (by size a day: the week's growth over 7 days)
+            if (g.Length > 0 && M(low ?? "", @"\b(?:fastest|most|quickest|biggest|largest|the fast)\b|הכי"))
+            {
+                var all = f.Grew.Select(c => Tuple.Create(N(c.Name), c.Bytes, 7))
+                    .Concat(f.Fast.Select(x => Tuple.Create(Cut(NameText.Plain(FolderGrowth.ShortPath(x.Path))), x.Grew, Math.Max(1, x.Days))));
+                var top = all.OrderByDescending(t => (double)t.Item2 / t.Item3).FirstOrDefault();
+                if (top != null && top.Item2 > 0)
+                    g = H("The fastest: " + top.Item1 + ", +" + Fs.Fmt(top.Item2) + " in " + top.Item3 + (top.Item3 == 1 ? " day." : " days."),
+                          "הכי מהר: " + top.Item1 + ", +" + Fs.Fmt(top.Item2) + " ב-" + top.Item3 + " ימים.") + "\n" + g;
+            }
             r.Text = g.Length > 0 ? g + "\n" + H("The Dashboard's \"Growing fast\" shows who made each folder, and what's safe to do with it.", "\"גדל מהר\" בלוח הבקרה מראה מי יצר כל תיקייה ומה בטוח לעשות איתה.")
                                   : H("Nothing grew by much in the last week (Elixar compares the sizes it writes down each day).", "שום דבר לא גדל בהרבה בשבוע האחרון (Elixar משווה את הגדלים שהוא רושם כל יום).");
             if (f.History.Count >= 2)
@@ -851,6 +1364,7 @@ namespace CDriveCleaner
                     if (!f.ScanTime.HasValue || f.Items.Count == 0) return null;   // the written answer (the Space map) says how to see it
                     {
                         var top = f.Items.OrderByDescending(i => i.Size).Take(5).ToList();
+                        foreach (var i in top) r.Refs.Add(new HelpRef("cleaner", N(i.Name), i.Name));
                         r.Title = H("The biggest items in your last scan", "הפריטים הגדולים בסריקה האחרונה");
                         r.Text = H("From the scan of " + When(f.ScanTime.Value, f.Now) + ":", "מהסריקה של " + When(f.ScanTime.Value, f.Now) + ":") + "\n"
                                + string.Join("\n", top.Select(i => "• " + N(i.Name) + ": " + Fs.Fmt(i.Size) + (i.TierKnown ? " (" + TierName(i.Tier) + ")" : "")))
@@ -967,7 +1481,7 @@ namespace CDriveCleaner
 
                 case "goal": { long want = GoalBytes(low); return want > 0 ? Goal(want, f) : null; }
                 case "trend": return Trend(f);
-                case "grew": return GrewReply(f);
+                case "grew": return GrewReply(f, low);
                 case "health-explain": return HealthExplain(low, f, M(low, @"\bwhat(?:'s| is) wrong with my|\bexplain (?:my |the )?(?:pc )?health|מה לא בסדר|תסביר את"));
                 case "health-why": return HealthWhy(f);
                 case "advice": return Advise(f, false);
@@ -983,6 +1497,7 @@ namespace CDriveCleaner
                                        "'אפליקציות' מציג כל תוכנה במחשב עם הגודל שלה ומתי השתמשתם בה לאחרונה; מיינו לפי גודל כדי לראות את הגדולות. הסרה מריצה את מסיר ההתקנה של התוכנה עצמה.");
                             r.Page = "apps"; return r;
                         }
+                        foreach (var a in apps.Take(5)) r.Refs.Add(new HelpRef("app", Cut(NameText.Plain(a.Name)), a.Name));
                         r.Title = H("Your biggest programs", "התוכנות הגדולות שלכם");
                         r.Text = H(f.Apps.Count + " programs are installed. The biggest:", "מותקנות " + f.Apps.Count + " תוכנות. הגדולות:") + "\n"
                                + string.Join("\n", apps.Take(5).Select(a => "• " + Cut(NameText.Plain(a.Name)) + ": " + Fs.Fmt(a.Size)))
@@ -1001,6 +1516,7 @@ namespace CDriveCleaner
                             r.Page = "tools"; return r;
                         }
                         var on = f.Startup.Where(s => s.Enabled && !s.Missing).ToList();
+                        foreach (var x in on.Take(8)) r.Refs.Add(new HelpRef("startup", Cut(NameText.Plain(x.Name)), x.Name));
                         r.Title = H("What starts with Windows", "מה עולה עם Windows");
                         r.Text = on.Count == 0 ? H("Nothing extra starts with Windows: that's as quick as it gets.", "שום דבר נוסף לא עולה עם Windows: זה הכי מהיר שאפשר.")
                                                : H(on.Count + (on.Count == 1 ? " app starts" : " apps start") + " with Windows: ", on.Count + " אפליקציות עולות עם Windows: ")

@@ -84,6 +84,10 @@ namespace CDriveCleaner
               "C:\\Windows\\Installer", "C:\\Windows\\Installer", Leave,
               "Installers Windows needs to repair, update or uninstall your programs. Deleting files here breaks updates and uninstalls, so Elixar never touches it. Leave it.",
               "מתקינים ש-Windows צריך כדי לתקן, לעדכן או להסיר את התוכנות שלכם. מחיקה כאן שוברת עדכונים והסרות, ולכן Elixar לא נוגע בה. השאירו אותה."),
+            W("packagecache", @"\bpackage\s?cache\b",
+              "Package Cache (C:\\ProgramData\\Package Cache)", "Package Cache (C:\\ProgramData\\Package Cache)", Leave,
+              "Installers that Visual Studio, the Visual C++ runtimes, .NET and other programs keep so they can repair, update or uninstall themselves later. It can be a few GB, but deleting it breaks those repairs and uninstalls (they then ask for the original installer). Elixar doesn't clean it. Leave it.",
+              "מתקינים ש-Visual Studio, רכיבי Visual C++, .NET ותוכנות אחרות שומרים כדי שיוכלו לתקן, לעדכן או להסיר את עצמם בהמשך. זה יכול להגיע לכמה GB, אבל מחיקה שוברת את התיקונים וההסרות האלה (הם יבקשו את המתקין המקורי). Elixar לא מנקה אותה. השאירו אותה."),
             W("driverstore", @"\bdriver\s?store\b|\bfilerepository\b",
               "DriverStore", "DriverStore", Leave,
               "Copies of your drivers, so Windows can reinstall them. Don't delete anything here by hand: a device may stop working. Old copies of the graphics driver installers elsewhere (C:\\NVIDIA, C:\\AMD) are in the Cleaner.",
@@ -170,7 +174,7 @@ namespace CDriveCleaner
 
         // ---------- the Cleaner's items ----------
 
-        public class ItemInfo { public string Name = "", NameHe = "", Info = "", InfoHe = "", Curated = ""; public Tier Tier; public HashSet<string> Must = new HashSet<string>(), All = new HashSet<string>(), HeMust; }
+        public class ItemInfo { public string Name = "", NameHe = "", Info = "", InfoHe = "", Curated = "", Where = ""; public Tier Tier; public HashSet<string> Must = new HashSet<string>(), All = new HashSet<string>(), HeMust; }
         public static Func<IEnumerable<CleanItem>> CatalogSource;   // self-test; else Elixar's own Cleaner list
         static List<ItemInfo> items;
         static readonly object gate = new object();
@@ -197,6 +201,7 @@ namespace CDriveCleaner
                     {
                         if (string.IsNullOrEmpty(it.Name)) continue;
                         var ii = new ItemInfo { Name = it.Name, Info = it.Info ?? "", Tier = it.Tier };
+                        try { ii.Where = string.IsNullOrEmpty(it.Where) ? "" : Environment.ExpandEnvironmentVariables(it.Where).TrimEnd('\\', '/'); } catch { }
                         try { ii.NameHe = Lang.HeOf(it.Name); ii.InfoHe = Lang.HeOf(it.Info ?? ""); } catch { }
                         string c; if (CuratedFor.TryGetValue(it.Name, out c)) ii.Curated = c;
                         string main = it.Name; int p = main.IndexOf(" ("); if (p > 0) main = main.Substring(0, p);

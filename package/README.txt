@@ -1,4 +1,4 @@
-ELIXAR  (version 1.2.87)
+ELIXAR  (version 1.2.89)
 The cure for a cluttered PC
 Made by Elisar
 =======================
@@ -56,6 +56,25 @@ NEW IN 1.2.66
   rebuild when it is far too big (over 4 GB).
 - Tools > Old accounts: accounts nobody signed in to for 6 months on a
   shared PC. Nothing ticked, asks twice, Windows' own profile removal.
+
+NEW IN 1.2.89
+- Potionseller follows up on its own lists: "is the first one safe?",
+  "what about Chrome cache?", "can I delete it?" (Hebrew too).
+- It asks back when a question is too vague ("my PC is bad").
+- Paste any folder path (C:\ProgramData\Package Cache, %LOCALAPPDATA%\Temp):
+  what it is, who writes there, how big, safe to clean or not. It only
+  looks; network paths, device names and links are never opened.
+- It learns the wording behind a "Did you mean" pick (kept in your own
+  account's folder; Questions > Forget deletes it; new policy rule
+  "Potionseller remembers your picks").
+
+NEW IN 1.2.88
+- Potionseller understands more ways to ask about this PC ("which folder
+  grew the fastest?", "largest files on my computer", "why is my computer
+  slow to start", in Hebrew too) and names the fastest-growing folder.
+- A question almost like one it knows (typos, other words) gets that
+  answer, and it says how it read it. When unsure, it asks "Did you
+  mean...?" with choices to click.
 
 NEW IN 1.2.87
 - A Potionseller button with a potion flask at the top, next to
@@ -220,7 +239,7 @@ NEW IN 1.2.73
   letters are shown as [?]; a crafted startup or menu entry can't hide
   the others; the scheduled clean's log and the sites you stay signed in
   to are readable by administrators only.
-- The full list is in the User Guide's version history (1.2.66 to 1.2.87).
+- The full list is in the User Guide's version history (1.2.66 to 1.2.89).
 
 NEW IN 1.2.65
 - PC health: Ignore now sticks for an app whose name has a symbol in it

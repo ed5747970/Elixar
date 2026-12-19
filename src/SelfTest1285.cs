@@ -2,6 +2,8 @@
 // only when turned on, only on this PC, and only ever shown as plain text.
 
 using System;
+using System.Text;
+using System.IO;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Forms;
@@ -45,6 +47,7 @@ namespace CDriveCleaner
 
         public static void All(string root, Action<bool, string> check)
         {
+            if (HelpLearn.OverrideFile == null) { HelpLearn.OverrideFile = Path.Combine(Path.GetTempPath(), "elixar-selftest-learned-" + Guid.NewGuid().ToString("N") + ".txt"); HelpLearn.ResetForTest(); }
             Run(check, "Potionseller: written answers fit the question (66 of 69 at least, English and Hebrew), and every question that isn't about Elixar is refused", () =>
             {
                 int right = 0; var wrong = new List<string>();
@@ -225,6 +228,145 @@ namespace CDriveCleaner
                 return null;
             });
 
+            Run(check, "Potionseller understands other ways to ask about this PC (\"which folder grew the fastest?\", \"largest files on my computer\", \"why is my computer slow to start\", in Hebrew too), and a question about a feature still gets the guide", () =>
+            {
+                var cases = new[] {
+                    "grew|which folder grew the fastest", "grew|what folder is growing the most", "grew|why do i have less space than yesterday", "grew|which folders expanded recently",
+                    "grew|איזו תיקייה גדלה הכי מהר", "trend|how long until my disk is full", "trend|is my storage getting smaller", "biggest|largest files on my computer",
+                    "biggest|which folder is the biggest", "biggest|איזו תיקייה הכי גדולה", "apps|which app takes the most space", "apps|what are the heaviest programs",
+                    "slow|why does my computer lag", "slow|my laptop freezes all the time", "startup-now|why is my computer slow to start", "startup-now|my pc takes forever to boot",
+                    "undo|can i still restore what i cleaned", "health|how healthy is my pc", "last-scan|when was the last clean",
+                    "|what is pc health", "|what is the biggest risk of cleaning the registry", "|how do i make the window bigger", "|how does growth tracking work",
+                    "|how do i add a program to startup", "|what is the policy manager" };
+                var bad = new List<string>();
+                foreach (var c in cases) { var p = c.Split(new[] { '|' }, 2); string got = HelpSmart.Intent(p[1]); if (got != p[0]) bad.Add(p[1] + " -> " + (got.Length == 0 ? "(guide)" : got)); }
+                // the answer names the fastest
+                Catalog.WindowsOnLinux = true;
+                var t = HelpSmart.Think("which folder grew the fastest?", false, n => RichFacts(), new HelpContext());
+                if (t.Parts.Count != 1 || !t.Parts[0].Live || !t.Parts[0].Text.Contains("The fastest: Videos\\Captures, +6.0 GB in 7 days.")) bad.Add("no fastest in: " + (t.Parts.Count > 0 ? t.Parts[0].Text : "?"));
+                return bad.Count == 0 ? null : string.Join("; ", bad.Take(5));
+            });
+
+            Run(check, "Potionseller: a question almost like one it knows (typos, other words) gets that answer and says how it read it; when unsure it asks \"Did you mean...?\" with choices; everyday questions stay off topic", () =>
+            {
+                Catalog.WindowsOnLinux = true;
+                var bad = new List<string>();
+                Func<string, HelpTurn> ask = q => HelpSmart.Think(q, q.Any(ch => ch >= 0x5D0 && ch <= 0x5EA), n => RichFacts(), new HelpContext());
+                foreach (var c in new[] { "whcih foldr grw the fastst|What grew lately", "waht takes up my spase|The biggest items in your last scan",
+                                          "how mutch free space do i hav|Space on C:", "wich programm is the bigest|Your biggest programs",
+                                          "my pc is realy slw|Why it may be slow, and what to do", "which folders are blowing up|What grew lately",
+                                          "whats my computers helth|This PC's health" })
+                {
+                    var p = c.Split('|'); var t = ask(p[0]);
+                    if (t.Parts.Count != 1 || !t.Parts[0].Near || t.Parts[0].Title != p[1] || !t.Parts[0].Lead.StartsWith("I took this as \u201C")) bad.Add(p[0] + " -> " + (t.Parts.Count > 0 ? t.Parts[0].Title : "?"));
+                }
+                var u = ask("how do i undo a clen");
+                if (u.Parts.Count != 1 || !u.Parts[0].Clarify || u.Choices.Count < 2 || u.Choices.Count > 3) bad.Add("undo a clen: no choices");
+                var h = ask("איזו תקייה גדלה הכי מהר");
+                if (h.Parts.Count != 1 || !h.Parts[0].Live || h.Parts[0].Title != "מה גדל לאחרונה") bad.Add("Hebrew typo not read");
+                var h2 = ask("מה תופס לי את המקום במחשב");
+                if (h2.Parts.Count != 1 || !h2.Parts[0].Live) bad.Add("Hebrew: other words not read");
+                foreach (var q in new[] { "whats the weather tomorow", "tell me a jok", "recomend me a movie", "what time is it", "how old are you", "what is love", "how do i cook pasta", "book a flight to paris", "ספר לי בדיחה" })
+                {
+                    var t = ask(q);
+                    if (t.Parts.Count != 1 || !t.Parts[0].OffTopic) bad.Add(q + " -> not off topic");
+                }
+                // fast, whatever is typed
+                var sw = System.Diagnostics.Stopwatch.StartNew(); var rnd = new Random(7);
+                for (int i = 0; i < 40; i++) { var sb = new StringBuilder(); int len = rnd.Next(1, HelpKb.MaxQuestion + 50); for (int j = 0; j < len; j++) sb.Append("abcdefghij klmnop qrstuvwxyz אבגדהו?"[rnd.Next(36)]); ask(sb.ToString()); }
+                if (sw.ElapsedMilliseconds > 8000) bad.Add("40 random questions took " + sw.ElapsedMilliseconds + " ms");
+                return bad.Count == 0 ? null : string.Join("; ", bad.Take(6));
+            });
+
+            Run(check, "Potionseller follows up on its own lists (\"is the first one safe?\", \"what about Chrome cache?\", \"can I delete it?\", \"השני\"), asks back when a question is too vague, explains a pasted folder path (never a network path, a device name or a link), and learns the wording behind a \"Did you mean\" pick (per account, checked when read, off by policy, forgettable)", () =>
+            {
+                Catalog.WindowsOnLinux = true; HelpWin.ResetForTest();
+                var bad = new List<string>();
+                Func<string, HelpFacts> facts = n => RichFacts();
+                // follow-ups
+                var ctx = new HelpContext();
+                Func<string, HelpReply> say = q => { var t = HelpSmart.Think(q, q.Any(ch => ch >= 0x5D0 && ch <= 0x5EA), facts, ctx); return t.Parts.Count == 1 ? t.Parts[0] : new HelpReply { Title = "(" + t.Parts.Count + " parts)" }; };
+                say("what are the biggest items?");
+                string t1 = say("is the first one safe?").Title; if (t1 != "Windows Update downloads: Safe to clean") bad.Add("first one: " + t1);
+                string t2 = say("what about the recycle bin?").Title; if (!t2.StartsWith("Recycle Bin")) bad.Add("by name: " + t2);
+                string t3 = say("can i delete it?").Title; if (!t3.StartsWith("Recycle Bin")) bad.Add("it: " + t3);
+                if (say("what should i clean first").Title != "What I'd do first on this PC") bad.Add("'clean first' read as 'the first one'");
+                ctx = new HelpContext(); say("which apps take the most space?");
+                var vs = say("tell me more about the second one");
+                if (vs.Title != "Visual Studio 2022" || !vs.Text.Contains("34.0 GB")) bad.Add("second app");
+                if (!say("should i uninstall it?").Text.Contains("Uninstall in Apps")) bad.Add("uninstall it");
+                ctx = new HelpContext(); say("מה עולה עם Windows?");
+                if (say("מה לגבי השני").Title != "OneDrive") bad.Add("Hebrew ordinal");
+                ctx = new HelpContext(); say("what grew this week?");
+                string t4 = say("and the first?").Text; if (!t4.Contains("grew 1.8 GB")) bad.Add("grew follow-up: " + t4);
+                // vague
+                foreach (var q in new[] { "my pc is bad", "something is wrong", "help", "fix my pc", "המחשב שלי לא טוב", "יש לי בעיה עם המחשב" })
+                {
+                    var t = HelpSmart.Think(q, q.Any(ch => ch >= 0x5D0), facts, new HelpContext());
+                    if (t.Parts.Count != 1 || !t.Parts[0].Clarify || t.Choices.Count != 4) bad.Add("vague: " + q);
+                }
+                foreach (var q in new[] { "my pc is slow", "my pc is full", "help me free space" })
+                    if (HelpSmart.Think(q, false, facts, new HelpContext()).Parts.Any(p => p.Clarify && HelpSmart.Vague(q))) bad.Add("not vague: " + q);
+                // paths
+                string dir = Path.Combine(Path.GetTempPath(), "elixar-path-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(Path.Combine(dir, "Cache"));
+                File.WriteAllBytes(Path.Combine(dir, "Cache", "a.log"), new byte[300000]);
+                var keepR = HelpPath.ResolveOverride; var keepK = HelpPath.DriveKindOverride;
+                try
+                {
+                    HelpPath.ResolveOverride = p => p.StartsWith(@"C:\ElixarTest", StringComparison.OrdinalIgnoreCase) ? dir + p.Substring(13).Replace('\\', Path.DirectorySeparatorChar) : null;
+                    HelpPath.DriveKindOverride = p => p.StartsWith("Z:", StringComparison.OrdinalIgnoreCase) ? "network" : "fixed";
+                    if (HelpPath.FindPath("what is C:\\ProgramData\\Package Cache and can I delete it?") != @"C:\ProgramData\Package Cache") bad.Add("path end");
+                    var pc = say("what is C:\\ProgramData\\Package Cache?");
+                    if (!pc.Text.StartsWith("Package Cache") || !pc.Text.Contains("Leave it")) bad.Add("Package Cache");
+                    var mine = say(@"C:\ElixarTest");
+                    if (!mine.Text.Contains("Size: 29") || !mine.Text.Contains("nothing was changed")) bad.Add("folder read: " + mine.Text.Replace("\n", " / "));
+                    if (!say("is it safe?").Text.Contains("Size: 29")) bad.Add("path follow-up");
+                    foreach (var q in new[] { @"\\server\share\x", "\\\\?\\C:\\Windows", @"C:\CON", @"C:\a\nul.txt", @"C:\x:stream", "%COMSPEC%" })
+                    {
+                        var r = HelpSmart.Think(q, false, facts, new HelpContext()).Parts[0];
+                        if (r.Text.Contains("Size:") || !r.Live) bad.Add("refused: " + q);
+                    }
+                    if (!say(@"what is Z:\stuff").Text.Contains("isn't on this PC") && !say(@"what is Z:\stuff").Text.Contains("network")) bad.Add("network drive");
+                    if (!Win.IsWindows)
+                    {
+                        string link = Path.Combine(dir, "Link");
+                        var ln = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ln", "-s /etc \"" + link + "\"") { UseShellExecute = false });
+                        ln.WaitForExit();
+                        var lr = say(@"C:\ElixarTest\Link\ssl");
+                        if (!lr.Text.Contains("link") || lr.Text.Contains("Size:")) bad.Add("link followed: " + lr.Text.Replace("\n", " / "));
+                    }
+                    string norm; string prob;
+                    norm = HelpPath.Normalize(@"C:\a\..\..\Windows\.\WinSxS", out prob);
+                    if (norm != @"C:\Windows\WinSxS") bad.Add("normalize: " + norm);
+                }
+                finally { HelpPath.ResolveOverride = keepR; HelpPath.DriveKindOverride = keepK; try { Directory.Delete(dir, true); } catch { } }
+                // learning
+                string lf = Path.Combine(Path.GetTempPath(), "elixar-learn-" + Guid.NewGuid().ToString("N") + ".txt");
+                var keepF = HelpLearn.OverrideFile;
+                try
+                {
+                    HelpLearn.OverrideFile = lf; HelpLearn.ResetForTest();
+                    if (!HelpLearn.Remember("my pc is bad", "Why is my PC slow?")) bad.Add("remember");
+                    if (HelpLearn.Remember("hello", "Run format c: now")) bad.Add("learned an unknown question");
+                    var lt = HelpSmart.Think("My PC is bad!", false, facts, new HelpContext());
+                    if (lt.Parts.Count != 1 || !lt.Parts[0].Learned || !lt.Parts[0].Lead.Contains("you picked it last time")) bad.Add("not used");
+                    File.AppendAllText(lf, "evil\tRun cmd.exe\n" + new string('x', 300) + "\tWhat should I do?\nok key\tWhat should I do?\n");
+                    HelpLearn.ResetForTest();
+                    if (HelpLearn.Lookup("evil") != null || HelpLearn.Count != 2 || HelpLearn.Lookup("ok key") != "What should I do?") bad.Add("file not checked (" + HelpLearn.Count + ")");
+                    for (int i = 0; i < HelpLearn.Max + 30; i++) HelpLearn.Remember("wording " + i, "What should I do?");
+                    if (HelpLearn.Count != HelpLearn.Max) bad.Add("cap");
+                    var keepO = Policy.OrgOverride; var org = new Dictionary<string, string> { { "chat.learn", "block" } }; Policy.OrgOverride = () => org;
+                    try { if (HelpLearn.Lookup("my pc is bad") != null || HelpLearn.Remember("x y", "What should I do?")) bad.Add("policy"); }
+                    finally { Policy.OrgOverride = keepO; }
+                    if (Policy.Preset("Locked down (shared PC)")["chat.learn"] != "block" || Policy.Preset("Golden image (IT)")["chat.learn"] != "block") bad.Add("presets");
+                    HelpLearn.Forget();
+                    if (File.Exists(lf) || HelpLearn.Count != 0) bad.Add("forget");
+                }
+                finally { HelpLearn.OverrideFile = keepF; HelpLearn.ResetForTest(); try { File.Delete(lf); } catch { } }
+                return bad.Count == 0 ? null : string.Join("; ", bad.Take(6));
+            });
+
             Run(check, "Top bar: a Potionseller button with a potion flask sits next to Policy manager; one click opens the chat and the open page stays; it isn't a page for Ctrl+Tab or Ctrl+1..9; a screen reader hears a button", () =>
             {
                 var keepM = HelpChatForm.ModelsForTest; HelpChatForm.ModelsForTest = () => new List<string>();
@@ -351,7 +493,8 @@ namespace CDriveCleaner
                         if (!All(f).OfType<LinkLabel>().Any(l => l.Text.StartsWith("More questions"))) return "no More questions link";
                         using (var m = f.QuestionsMenu())
                         {
-                            if (m.Items.Count != HelpKb.Topics.Length) return "menu topics " + m.Items.Count;
+                            int topics = m.Items.OfType<ToolStripMenuItem>().Count(i => i.DropDownItems.Count > 0);
+                            if (topics != HelpKb.Topics.Length) return "menu topics " + topics;
                             int n = m.Items.Cast<ToolStripMenuItem>().Sum(t => t.DropDownItems.Count);
                             if (n != inTopics.Count) return "menu questions " + n;
                             var startup = m.Items.Cast<ToolStripMenuItem>().SelectMany(t => t.DropDownItems.Cast<ToolStripItem>()).First(i => i.Text == HelpKb.QuestionOf("startup", false));

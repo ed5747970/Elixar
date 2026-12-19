@@ -2121,6 +2121,8 @@ HE.setdefault('  Opened Settings > System > Recovery: Point-in-time restore is t
 HE.setdefault('  Opened Settings > Privacy & security: choose Recall & snapshots.', '  נפתחו הגדרות > פרטיות ואבטחה: בחרו Recall ותמונות.')
 HE.setdefault('Open Recall settings', 'פתיחת הגדרות Recall')
 HE.setdefault('Potionseller chat', "צ'אט Potionseller")
+HE.setdefault('Potionseller remembers your picks', 'Potionseller זוכר את הבחירות שלכם')
+HE.setdefault('When you pick an answer from "Did you mean...?", Potionseller keeps your wording (in your own account\'s folder) to answer it straight away next time. Not allowed: it never writes your questions down.', 'כשבוחרים תשובה מתוך "התכוונתם ל...?", Potionseller שומר את הניסוח שלכם (בתיקייה של החשבון שלכם) כדי לענות עליו מיד בפעם הבאה. לא מותר: הוא אף פעם לא רושם את השאלות שלכם.')
 HE.setdefault('Ask the Potionseller (Shift+F1)', 'שאלו את ה-Potionseller (Shift+F1)')
 HE.setdefault('Ask', 'שאל')
 HE.setdefault('Answer with my local AI (Ollama)', 'ענה עם ה-AI המקומי שלי (Ollama)')

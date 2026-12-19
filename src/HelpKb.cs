@@ -19,6 +19,14 @@ namespace CDriveCleaner
         public bool FromGuide;                   // a section of the user guide (English only)
     }
 
+    // one thing an answer listed (a Cleaner item, a folder that grew, a program, a startup app, a folder path)
+    public class HelpRef
+    {
+        public string Kind = "", Name = "", Id = "", Path = "";
+        public HelpRef() { }
+        public HelpRef(string kind, string name, string id = "", string path = "") { Kind = kind; Name = name ?? ""; Id = id ?? ""; Path = path ?? ""; }
+    }
+
     public class HelpReply
     {
         public string Text = "", Title = "", Page = "", Guide = "";
@@ -28,7 +36,8 @@ namespace CDriveCleaner
         public HelpEntry Runner; public double RunnerScore;        // the next best answer, and how well it fitted
         public string Fixed = "";                                  // misspelt words read as others: "\"unistal\" as \"uninstall\""
         public string Lead = "";                                   // said before the answer ("About ...: ")
-        public bool Live, Action, Clarify;                         // from this PC's facts / asked to do something / a question back
+        public List<HelpRef> Refs = new List<HelpRef>();          // the things this answer listed, for "is the first one safe?"
+        public bool Live, Action, Clarify, Near, Learned;                   // from this PC's facts / asked to do something / a question back / read as a question almost like it
         public List<string> MorePages = new List<string>();        // more pages to open (the advisor's steps each have one)
         public List<HelpEntry> Related = new List<HelpEntry>();   // the next best, for "see also" and for the local AI's context
     }
@@ -97,6 +106,15 @@ namespace CDriveCleaner
 
         // a word that says nothing by itself ("how", "the", "do"...)
         public static bool Stopword(string w) { return Stop.Contains(w ?? ""); }
+        // a common word typed with a typo ("waht", "wich", "hav"): one letter away from one
+        public static bool LikeStopword(string w)
+        {
+            w = w ?? "";
+            if (Stop.Contains(w)) return true;
+            if (w.Length < 3) return false;
+            foreach (var x in Stop) if (x.Length >= 3 && x[0] == w[0] && Math.Abs(x.Length - w.Length) <= 1 && Distance(w, x, 1) <= 1) return true;
+            return false;
+        }
 
         // ---------- matching ----------
 

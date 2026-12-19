@@ -2415,6 +2415,8 @@ namespace CDriveCleaner
             d["  Opened Settings > System > Recovery: Point-in-time restore is there."] = "  נפתחו הגדרות > מערכת > שחזור: שם נמצא השחזור לנקודת זמן.";
             d["  Opened Settings > Privacy & security: choose Recall & snapshots."] = "  נפתחו הגדרות > פרטיות ואבטחה: בחרו Recall ותמונות.";
             d["Potionseller chat"] = "צ'אט Potionseller";
+            d["Potionseller remembers your picks"] = "Potionseller זוכר את הבחירות שלכם";
+            d["When you pick an answer from \"Did you mean...?\", Potionseller keeps your wording (in your own account's folder) to answer it straight away next time. Not allowed: it never writes your questions down."] = "כשבוחרים תשובה מתוך \"התכוונתם ל...?\", Potionseller שומר את הניסוח שלכם (בתיקייה של החשבון שלכם) כדי לענות עליו מיד בפעם הבאה. לא מותר: הוא אף פעם לא רושם את השאלות שלכם.";
             d["Ask the Potionseller (Shift+F1)"] = "שאלו את ה-Potionseller (Shift+F1)";
             d["Ask"] = "שאל";
             d["Answer with my local AI (Ollama)"] = "ענה עם ה-AI המקומי שלי (Ollama)";

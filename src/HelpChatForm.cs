@@ -175,11 +175,17 @@ namespace CDriveCleaner
 
         // ---------- asking ----------
 
+        // the last "Did you mean...?": your question and the choices (picking one teaches Potionseller your wording)
+        string pendingAsk; List<string> pendingChoices = new List<string>();
+        public int LearnedForTest { get { return HelpLearn.Count; } }
+
         public void AskNow(string question)
         {
             if (busy) return;
             string q = HelpKb.Clean(question);
             if (q.Length == 0) return;
+            if (pendingAsk != null && pendingChoices.Contains(q)) { try { HelpLearn.Remember(pendingAsk, q); } catch { } }
+            pendingAsk = null; pendingChoices = new List<string>();
             input.Clear();
             suggest.Visible = false; asked = true;
             Say(H("You", "אתם"), q, true);
@@ -203,6 +209,7 @@ namespace CDriveCleaner
         void Answer(string q, HelpTurn turn)
         {
             var reply = turn.Parts[0];
+            if (turn.Parts.Any(p => p.Clarify) && turn.Choices.Count > 0) { pendingAsk = q; pendingChoices = turn.Choices.ToList(); }
             // the local AI only for a plain question about how Elixar works: never for this PC's own facts (they stay out of it),
             // a question back, a greeting or something that isn't about Elixar
             if (!AiOn || !turn.Simple || reply.Greeting || reply.OffTopic) { ShowTurn(turn); return; }
@@ -276,6 +283,17 @@ namespace CDriveCleaner
                     top.DropDownItems.Add(q, null, (o, e) => AskNow(q));
                 }
                 if (top.DropDownItems.Count > 0) m.Items.Add(top);
+            }
+            // what Potionseller learned from your picks: it can be forgotten
+            int learned = 0; try { learned = HelpLearn.Count; } catch { }
+            if (learned > 0)
+            {
+                m.Items.Add(new ToolStripSeparator());
+                m.Items.Add(H("Forget the wordings I learned (" + learned + ")", "לשכוח את הניסוחים שלמדתי (" + learned + ")"), null, (o, e) =>
+                {
+                    HelpLearn.Forget();
+                    Say("Potionseller", H("Done: I forgot every wording I learned from your picks.", "בוצע: שכחתי את כל הניסוחים שלמדתי מהבחירות שלכם."), false);
+                });
             }
             return m;
         }
