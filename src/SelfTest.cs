@@ -1619,7 +1619,7 @@ namespace CDriveCleaner
                                 ChangeLog.Add("Settings", "Deleted the restore points of C:", "System Protection", "", "", "Golden image cleanup", false);
                                 var lf = new MainForm(true);
                                 lf.LogsLoad();
-                                bool page = lf.NavRightItems.SequenceEqual(new[] { "Settings", "Logs", "Policy manager" }) && lf.LogsRowCount == 3;
+                                bool page = lf.NavRightItems.SequenceEqual(new[] { "Settings", "Logs", "Policy manager", "Potionseller" }) && lf.LogsRowCount == 3;
                                 lf.LogsSetFilter(1, 2, ""); page &= lf.LogsRowCount == 2;          // Registry only
                                 lf.LogsSetFilter(0, 2, "restore points of"); page &= lf.LogsRowCount == 1;   // search
                                 lf.LogsSetFilter(0, 2, ""); page &= lf.LogsSections.Contains("*:3") && lf.LogsSections.Contains("Restore points:1") && lf.LogsSections.Contains("#undo:2") && lf.LogsSections.Contains("#deleted:1");
@@ -1810,7 +1810,7 @@ namespace CDriveCleaner
                                 work &= itemUi;
                                 Policy.Save(false, Policy.Defaults()); Policy.Custom = Policy.Defaults(); Policy.Save(false, Policy.Defaults());
                                 var f = new MainForm(true);
-                                pui = f.NavRightItems.SequenceEqual(new[] { "Settings", "Logs", "Policy manager" }) && !f.PolicyComboEnabled("phone") && !f.PolicyDirty && f.PolicyStatusText.StartsWith(Lang.T("Default policy"));
+                                pui = f.NavRightItems.SequenceEqual(new[] { "Settings", "Logs", "Policy manager", "Potionseller" }) && !f.PolicyComboEnabled("phone") && !f.PolicyDirty && f.PolicyStatusText.StartsWith(Lang.T("Default policy"));
                                 bool phoneBase = f.NavGreyed.Contains("Phone");   // on Linux the Phone tab is greyed out anyway
                                 f.PolicySetMode(true); pui &= f.PolicyComboEnabled("phone") && f.PolicyDirty;
                                 f.PolicySet("phone", "block");

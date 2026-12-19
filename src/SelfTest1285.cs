@@ -225,6 +225,44 @@ namespace CDriveCleaner
                 return null;
             });
 
+            Run(check, "Top bar: a Potionseller button with a potion flask sits next to Policy manager; one click opens the chat and the open page stays; it isn't a page for Ctrl+Tab or Ctrl+1..9; a screen reader hears a button", () =>
+            {
+                var keepM = HelpChatForm.ModelsForTest; HelpChatForm.ModelsForTest = () => new List<string>();
+                try
+                {
+                    using (var m = new MainForm(true))
+                    {
+                        m.Size = new System.Drawing.Size(1280, 720); m.Show(); for (int i = 0; i < 20; i++) Application.DoEvents();
+                        var nav = m.NavForTest;
+                        var pot = nav.Items.FirstOrDefault(i => i.Text == "Potionseller");
+                        if (pot == null) return "no Potionseller button";
+                        if (!pot.Right || pot.Glyph != "potion" || pot.Page != null) return "not a right-side button with the potion";
+                        var sh = nav.Shown(); int a = sh.IndexOf(pot), b = sh.FindIndex(i => i.Text == "Policy manager");
+                        if (a < 0 || b != a + 1) return "not right next to Policy manager";
+                        if (nav.InOrder().Contains(pot)) return "it counts as a page";
+                        if (nav.Problems().Count > 0) return string.Join("; ", nav.Problems());
+                        var before = m.CurrentPage;
+                        nav.Pick(pot); for (int i = 0; i < 20; i++) { Application.DoEvents(); System.Threading.Thread.Sleep(10); }
+                        if (m.PotionsellerForTest == null || !m.PotionsellerForTest.Visible) return "the click didn't open the chat";
+                        if (m.CurrentPage != before || nav.Selected == pot) return "the click changed the page";
+                        var chat = m.PotionsellerForTest; nav.Pick(pot); Application.DoEvents();
+                        if (m.PotionsellerForTest != chat) return "a second click opened a second chat";
+                        var acc = nav.AccessibilityObject;
+                        var kid = Enumerable.Range(0, acc.GetChildCount()).Select(i => acc.GetChild(i)).FirstOrDefault(k => k.Name == "Potionseller");
+                        if (kid == null || kid.Role != AccessibleRole.PushButton) return "screen reader doesn't hear a button";
+                        chat.Close(); for (int i = 0; i < 10; i++) Application.DoEvents();
+                        kid.DoDefaultAction(); for (int i = 0; i < 20; i++) Application.DoEvents();
+                        if (m.PotionsellerForTest == null) return "the screen reader's action didn't open it";
+                        m.PotionsellerForTest.Close();
+                        // narrow window: the button turns into the icon with the others, nothing overlaps
+                        m.Size = new System.Drawing.Size(760, 600); for (int i = 0; i < 10; i++) Application.DoEvents();
+                        if (nav.Problems().Count > 0) return "narrow: " + string.Join("; ", nav.Problems());
+                    }
+                }
+                finally { HelpChatForm.ModelsForTest = keepM; }
+                return null;
+            });
+
             Run(check, "Potionseller's local AI: an answer with a command or web address that isn't in Elixar's guide is not shown (something else on Ollama's port, or a model making things up); the guide's own commands and plain mentions are fine", () =>
             {
                 string[] ok = {

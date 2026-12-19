@@ -16,6 +16,7 @@ namespace CDriveCleaner
         {
             public string Text = "", Glyph, Tip = "";
             public TabPage Page;
+            public Action Click;   // a button on the bar (Potionseller): opens a window, isn't a page
             public bool Enabled = true, Right;
             public Rectangle Rect;
             public object Tag;
@@ -43,13 +44,19 @@ namespace CDriveCleaner
         }
 
         // every page in order, for Ctrl+Tab and Ctrl+1..9 (those under More too)
-        public List<Item> InOrder() { return Items.Where(i => !i.Right).Concat(Items.Where(i => i.Right).Reverse()).ToList(); }
+        public List<Item> InOrder() { return Items.Where(i => !i.Right && i.Click == null).Concat(Items.Where(i => i.Right && i.Click == null).Reverse()).ToList(); }
 
         public void Pick(Item it)
         {
             if (it == null) return;
             if (it == More) { ShowMore(); return; }
             if (!it.Enabled) { tip.Show(Lang.T(it.Tip), this, Math.Max(0, it.Rect.X), Height, 2500); return; }
+            if (it.Click != null)   // a button: the open page stays selected
+            {
+                if (Focused) { focusAt = Shown().IndexOf(it); Invalidate(); }
+                it.Click();
+                return;
+            }
             bool had = Focused;
             Selected = it; Invalidate();
             if (Picked != null) Picked(it);
@@ -122,9 +129,9 @@ namespace CDriveCleaner
             public TabA(NavBar b, Item i, AccessibleObject p) { bar = b; it = i; parent = p; }
             public override string Name { get { return Lang.T(it.Text); } set { } }
             public override string Description { get { return it.Enabled ? "" : Lang.T(it.Tip); } }
-            public override AccessibleRole Role { get { return it == bar.More ? AccessibleRole.ButtonMenu : AccessibleRole.PageTab; } }
+            public override AccessibleRole Role { get { return it == bar.More ? AccessibleRole.ButtonMenu : it.Click != null ? AccessibleRole.PushButton : AccessibleRole.PageTab; } }
             public override AccessibleObject Parent { get { return parent; } }
-            public override string DefaultAction { get { return Lang.T(it == bar.More ? "Open" : "Switch"); } }
+            public override string DefaultAction { get { return Lang.T(it == bar.More || it.Click != null ? "Open" : "Switch"); } }
             public override Rectangle Bounds { get { return it.Rect.IsEmpty ? Rectangle.Empty : bar.RectangleToScreen(it.Rect); } }
             public override AccessibleStates State
             {
@@ -140,6 +147,9 @@ namespace CDriveCleaner
             }
             public override void DoDefaultAction() { bar.Pick(it); }
         }
+
+        // the potion's colour: Elixar's purple, a little lighter in the dark theme
+        static Color Potion { get { return Theme.Dark ? Color.FromArgb(167, 139, 250) : Color.FromArgb(124, 58, 237); } }
 
         static Color Bar { get { return Theme.Dark ? Color.FromArgb(36, 36, 44) : Color.White; } }
 
@@ -223,6 +233,7 @@ namespace CDriveCleaner
                     var gr = new Rectangle(icon ? it.Rect.X + (it.Rect.Width - gs) / 2 : Rtl ? it.Rect.Right - S(12) - gs : it.Rect.X + S(12), it.Rect.Y + (it.Rect.Height - gs) / 2, gs, gs);
                     if (it.Glyph == "list") ListGlyph(g, gr, ink, Math.Max(1.5f, S(2) * .8f));
                     else if (it.Glyph == "shield") ShieldGlyph(g, gr, ink, Math.Max(1.5f, S(2) * .8f));
+                    else if (it.Glyph == "potion") PotionGlyph(g, gr, ink, it.Enabled ? Potion : Mix(Theme.Quiet, Bar, 0.45), Math.Max(1.5f, S(2) * .8f));
                     else Gear(g, gr, ink, Math.Max(1.5f, S(2) * .8f));
                     tr = Rtl ? new Rectangle(it.Rect.X, it.Rect.Y, it.Rect.Width - S(20), it.Rect.Height) : new Rectangle(it.Rect.X + S(20), it.Rect.Y, it.Rect.Width - S(20), it.Rect.Height);
                 }
@@ -269,6 +280,48 @@ namespace CDriveCleaner
                 path.CloseFigure();
                 g.DrawPath(p, path);
                 g.DrawLines(p, new[] { new PointF(x + W * .32f, y + H * .5f), new PointF(x + W * .46f, y + H * .64f), new PointF(x + W * .7f, y + H * .36f) });
+            }
+        }
+
+        // a round potion flask with a cork, half full of glowing potion and a bubble or two: Potionseller chat
+        static void PotionGlyph(Graphics g, Rectangle r, Color c, Color potion, float w)
+        {
+            float W = r.Width, H = r.Height, cx = r.X + W * .5f;
+            float R = W * .36f, by = r.Y + H * .64f;                 // the round body
+            float nw = W * .26f, ny = r.Y + H * .14f;                 // the neck
+            var body = new RectangleF(cx - R, by - R, R * 2, R * 2);
+            using (var path = new GraphicsPath())
+            {
+                double half = Math.Asin((nw / 2) / R) * 180 / Math.PI;   // where the neck meets the body
+                path.AddLine(cx - nw / 2, ny, cx - nw / 2, by - (float)Math.Sqrt(R * R - nw * nw / 4));
+                path.AddArc(body, (float)(270 - half), (float)(-(360 - 2 * half)));
+                path.AddLine(cx + nw / 2, by - (float)Math.Sqrt(R * R - nw * nw / 4), cx + nw / 2, ny);
+                // the potion: the lower part of the body, under a gentle wave
+                using (var fill = new GraphicsPath())
+                {
+                    float ly = by - R * .1f;
+                    fill.AddEllipse(body);
+                    var keep = g.Clip;
+                    using (var below = new Region(new RectangleF(body.X - 1, ly, body.Width + 2, body.Height)))
+                    {
+                        g.SetClip(fill); g.IntersectClip(below);
+                        using (var br = new SolidBrush(potion)) g.FillEllipse(br, body);
+                        g.Clip = keep;
+                    }
+                    float d = Math.Max(1.4f, W * .1f);
+                    using (var hb = new SolidBrush(Color.FromArgb(200, Color.White)))
+                    {
+                        g.FillEllipse(hb, cx - R * .35f - d / 2, by + R * .3f - d / 2, d, d);
+                        g.FillEllipse(hb, cx + R * .25f - d * .35f, by + R * .05f - d * .35f, d * .7f, d * .7f);
+                    }
+                }
+                using (var p = new Pen(c, w) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
+                {
+                    g.DrawPath(p, path);
+                    g.DrawLine(p, cx - nw / 2 - W * .06f, ny, cx + nw / 2 + W * .06f, ny);   // the lip
+                }
+                using (var cork = new SolidBrush(c))
+                    g.FillRectangle(cork, cx - nw / 2 + w * .3f, r.Y + H * .01f, nw - w * .6f, ny - r.Y - H * .01f);
             }
         }
 
@@ -390,6 +443,7 @@ namespace CDriveCleaner
             nav.Items.Add(new NavBar.Item { Text = "Settings", Page = pageSettings, Right = true, Glyph = "gear" });
             nav.Items.Add(new NavBar.Item { Text = "Logs", Page = pageLogs, Right = true, Glyph = "list" });
             nav.Items.Add(new NavBar.Item { Text = "Policy manager", Page = pagePolicy, Right = true, Glyph = "shield" });
+            nav.Items.Add(new NavBar.Item { Text = "Potionseller", Right = true, Glyph = "potion", Click = OpenPotionseller });   // the chat, next to Policy manager
             nav.Selected = nav.Items[0];
             nav.Picked += it => tabs.SelectedTab = it.Page;
             tabs.SelectedIndexChanged += (o, e) => nav.Select(tabs.SelectedTab);
