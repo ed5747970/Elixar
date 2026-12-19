@@ -1,4 +1,4 @@
-ELIXAR  (version 1.2.86)
+ELIXAR  (version 1.2.87)
 The cure for a cluttered PC
 Made by Elisar
 =======================
@@ -56,6 +56,11 @@ NEW IN 1.2.66
   rebuild when it is far too big (over 4 GB).
 - Tools > Old accounts: accounts nobody signed in to for 6 months on a
   shared PC. Nothing ticked, asks twice, Windows' own profile removal.
+
+NEW IN 1.2.87
+- A Potionseller button with a potion flask at the top, next to
+  Policy manager: one click opens the chat, and the page you are on
+  stays open. Shift+F1 and the footer link still work.
 
 NEW IN 1.2.86
 - Potionseller is smarter: "I need 20 GB" gets a plan from your last
@@ -215,7 +220,7 @@ NEW IN 1.2.73
   letters are shown as [?]; a crafted startup or menu entry can't hide
   the others; the scheduled clean's log and the sites you stay signed in
   to are readable by administrators only.
-- The full list is in the User Guide's version history (1.2.66 to 1.2.86).
+- The full list is in the User Guide's version history (1.2.66 to 1.2.87).
 
 NEW IN 1.2.65
 - PC health: Ignore now sticks for an app whose name has a symbol in it
