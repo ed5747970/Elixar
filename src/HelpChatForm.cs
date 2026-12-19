@@ -68,11 +68,17 @@ namespace CDriveCleaner
             more.LinkClicked += (o, e) => ShowQuestions(more);
             suggest.Controls.Add(more);
 
+            // suggestions while typing: questions that start the same way
+            ahead = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = true,
+                                          Padding = new Padding(Sc(10), 0, Sc(10), 0), Visible = false };
+            aheadTimer = new Timer { Interval = 180 };
+            aheadTimer.Tick += (o, e) => { aheadTimer.Stop(); ShowAhead(); };
             var inputRow = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = Sc(40), ColumnCount = 3, Padding = new Padding(Sc(10), Sc(4), Sc(10), Sc(4)) };
             inputRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             inputRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             inputRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             input = new TextBox { Dock = DockStyle.Fill, MaxLength = HelpKb.MaxQuestion, Font = new Font("Segoe UI", 10f) };
+            input.TextChanged += (o, e) => { aheadTimer.Stop(); if (input.TextLength < 3) { if (ahead.Visible) ShowAhead(); } else aheadTimer.Start(); };
             // a grey hint inside the empty box (Windows' own cue text): what to type
             input.HandleCreated += (o, e) => { if (Win.IsWindows) try { SendMessage(input.Handle, 0x1501 /*EM_SETCUEBANNER*/, (IntPtr)1, InputHint); } catch { } };
             btnAsk = new Button { Text = "Ask", AutoSize = true, Margin = new Padding(Sc(6), 0, 0, 0) };
@@ -95,6 +101,7 @@ namespace CDriveCleaner
             Controls.Add(talkWrap);
             Controls.Add(actions);
             Controls.Add(suggest);
+            Controls.Add(ahead);
             Controls.Add(inputRow);
             Controls.Add(aiRow);
             Controls.Add(head);
@@ -120,7 +127,13 @@ namespace CDriveCleaner
         {
             // the policy (Policy manager, or the organization's) can turn the local AI off: then no connection at all, not even the check
             if (!Policy.Allowed("ai.local")) { aiNote.Text = Lang.T("The local AI is turned off by the policy; answers come from Elixar's guide."); return; }
-            Task.Factory.StartNew(() => ModelsForTest != null ? ModelsForTest() : HelpAi.Models(1500)).ContinueWith(t => Post(() =>
+            string ver = ""; bool exposed = false;
+            Task.Factory.StartNew(() =>
+            {
+                var ms = ModelsForTest != null ? ModelsForTest() : HelpAi.Models(1500);
+                if (ms != null && ms.Count > 0) { try { ver = HelpAi.Version(1500); exposed = HelpAi.ExposedToNetwork(); } catch { } }   // is that Ollama itself safe?
+                return ms;
+            }).ContinueWith(t => Seen(t, () =>
             {
                 var models = t.IsFaulted || t.Result == null ? new List<string>() : t.Result;
                 if (models.Count == 0) { aiNote.Text = Lang.T("Want smarter answers? Install Ollama with a model, then open this chat again."); return; }
@@ -130,9 +143,18 @@ namespace CDriveCleaner
                 aiModel.SelectedIndex = Math.Max(0, models.IndexOf(saved));
                 aiBox.Visible = true; aiModel.Visible = true;
                 aiNote.Text = Lang.T("Only this PC (127.0.0.1); AI answers can be wrong.");
+                ollamaWarning = HelpAi.SecurityNote(ver, exposed, He);
+                if (ollamaWarning != null)
+                {
+                    aiNote.Text = ollamaWarning; aiNote.ForeColor = Theme.MapFore(Color.FromArgb(170, 60, 0));
+                    Say("Potionseller", H("A word about the Ollama on this PC: ", "מילה על Ollama במחשב הזה: ") + ollamaWarning, false);
+                }
                 aiBox.Checked = Settings.Get("PotionsellerAi", "0") == "1";
             }));
         }
+
+        string ollamaWarning;   // a known hole in the Ollama on this PC, or it listening to the network (null: none known)
+        public string OllamaWarningForTest { get { return ollamaWarning; } }
 
         void OnAiBox()
         {
@@ -140,7 +162,8 @@ namespace CDriveCleaner
             if (Settings.Get("PotionsellerAiAsked", "0") != "1")
             {
                 var r = Lang.Box(this, "Potionseller will send your questions, with the matching parts of Elixar's guide, to the Ollama program on this PC (127.0.0.1).\n\n" +
-                                       "Nothing leaves this PC. AI answers can be wrong, so the guide's own answer is shown with them.\n\nTurn it on?",
+                                       "Nothing leaves this PC. AI answers can be wrong, so the guide's own answer is shown with them.\n\n" +
+                                       (ollamaWarning != null ? ollamaWarning + "\n\n" : "") + "Turn it on?",
                                  "Potionseller chat", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
                 if (r != DialogResult.Yes) { aiBox.Checked = false; return; }
                 Settings.Set("PotionsellerAiAsked", "1");
@@ -165,7 +188,7 @@ namespace CDriveCleaner
                 // this PC's facts are read in the background (a long change log takes a moment); the window stays free meanwhile
                 busy = true; btnAsk.Enabled = false; UseWaitCursor = true;
                 bool he = He;
-                Task.Factory.StartNew(() => HelpSmart.Think(q, he, facts, ctx)).ContinueWith(t => Post(() =>
+                Task.Factory.StartNew(() => HelpSmart.Think(q, he, facts, ctx)).ContinueWith(t => Seen(t, () =>
                 {
                     busy = false; btnAsk.Enabled = true; UseWaitCursor = false;
                     var done = t.IsFaulted || t.Result == null ? new HelpTurn { Parts = { HelpKb.Answer(q, he) } } : t.Result;
@@ -191,7 +214,7 @@ namespace CDriveCleaner
             context.AddRange(reply.Related);
             int mark = Say("Potionseller", H("Brewing an answer with " + model + "...", "מבשל תשובה עם " + model + "..."), false);
             bool he = He;
-            Task.Factory.StartNew(() => HelpAi.Ask(model, q, he, context, 120000)).ContinueWith(t => Post(() =>
+            Task.Factory.StartNew(() => HelpAi.Ask(model, q, he, context, 120000)).ContinueWith(t => Seen(t, () =>
             {
                 busy = false; btnAsk.Enabled = true; UseWaitCursor = false;
                 // the "brewing" line goes (only if it's still where it was: the conversation may have been trimmed meanwhile)
@@ -334,7 +357,7 @@ namespace CDriveCleaner
                 if (talk.TextLength > MaxTalk) { talk.ReadOnly = false; talk.Select(0, talk.TextLength - MaxTalk / 2); talk.SelectedText = ""; talk.ReadOnly = true; }
                 int start = talk.TextLength + (talk.TextLength > 0 ? 1 : 0);
                 talk.SelectionStart = talk.TextLength; talk.SelectionLength = 0;
-                talk.SelectionFont = new Font(talk.Font, FontStyle.Bold);
+                talk.SelectionFont = Bold;
                 talk.SelectionColor = Theme.MapFore(user ? Color.FromArgb(0, 102, 170) : Color.FromArgb(91, 76, 196));   // readable in the dark theme too
                 talk.AppendText((talk.TextLength > 0 ? "\n" : "") + who + "\n");
                 talk.SelectionFont = talk.Font;
@@ -342,7 +365,7 @@ namespace CDriveCleaner
                 if (!string.IsNullOrEmpty(before)) talk.AppendText(before + "\n");
                 if (!string.IsNullOrEmpty(title))
                 {
-                    talk.SelectionFont = new Font(talk.Font, FontStyle.Bold);
+                    talk.SelectionFont = Bold;
                     talk.AppendText(title + "\n");
                     talk.SelectionFont = talk.Font;
                 }
@@ -355,10 +378,51 @@ namespace CDriveCleaner
 
         public string Conversation { get { return talk.Text; } }
 
+        // one bold font for every name and heading (a new one each time used up a Windows font handle per answer)
+        Font bold;
+        Font Bold { get { return bold ?? (bold = new Font(talk.Font, FontStyle.Bold)); } }
+        public int BoldFontsForTest { get { return bold == null ? 0 : 1; } }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && aheadTimer != null) aheadTimer.Dispose();
+            base.Dispose(disposing);   // the conversation first, then its font
+            if (disposing && bold != null) { bold.Dispose(); bold = null; }
+        }
+
         public static string InputHint { get { return H("Ask about Elixar, e.g. \"How do I free up space on C:?\"", "שאלו על Elixar, למשל: \"איך מפנים מקום בכונן C?\""); } }
         [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
 
         public void PostForTest(Action a) { Post(a); }
+
+        readonly FlowLayoutPanel ahead; readonly Timer aheadTimer;
+        public IEnumerable<string> AheadForTest { get { return ahead.Visible ? ahead.Controls.OfType<LinkLabel>().Select(l => l.Text).ToList() : new List<string>(); } }
+        public void TypeForTest(string s) { input.Text = s; ShowAhead(); }
+
+        void ShowAhead()
+        {
+            try
+            {
+                var list = HelpSmart.Ahead(input.Text, He, 4);
+                ahead.SuspendLayout();
+                foreach (Control c in ahead.Controls.Cast<Control>().ToList()) { ahead.Controls.Remove(c); c.Dispose(); }
+                if (list.Count > 0)
+                {
+                    var t = new Label { Text = H("Did you mean:", "אולי התכוונתם:"), AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(0, Sc(2), Sc(4), Sc(2)) };
+                    ahead.Controls.Add(t); Theme.Apply(t);
+                }
+                foreach (var s in list)
+                {
+                    var l = new LinkLabel { Text = s, AutoSize = true, Margin = new Padding(Sc(4), Sc(2), Sc(8), Sc(2)) };
+                    string q = s;
+                    l.LinkClicked += (o, e) => AskNow(q);
+                    ahead.Controls.Add(l); Theme.Apply(l);
+                }
+                ahead.Visible = list.Count > 0;
+                suggest.Visible = !asked && !ahead.Visible;   // the starter questions make room while suggestions show
+                ahead.ResumeLayout();
+            }
+            catch (Exception) { }
+        }
 
         // one tip when the chat opens, only for a real problem (C: almost full, PC health found something bad); read in the
         // background, said only if nothing has been asked yet
@@ -370,7 +434,7 @@ namespace CDriveCleaner
             {
                 try { HelpWin.Items(); } catch { }   // the Cleaner's list, ready before the first question about an item
                 try { return HelpSmart.Tip(facts("tip"), he); } catch { return null; }
-            }).ContinueWith(t => Post(() =>
+            }).ContinueWith(t => Seen(t, () =>
             {
                 var tip = t.IsFaulted ? null : t.Result;
                 if (tip == null || busy || asked) return;
@@ -379,6 +443,9 @@ namespace CDriveCleaner
             }));
         }
         bool asked;   // a question has been asked: a late tip isn't put after its answer
+        // a background job's result goes to the window; its error is always looked at, even when the window has closed (a task
+        // whose error nobody reads is reported by .NET later, out of nowhere)
+        void Seen(Task t, Action a) { if (t.IsFaulted) { var e = t.Exception; } Post(a); }
         void Post(Action a)
         {
             // checked again when it runs: the window may have closed in between

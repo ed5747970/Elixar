@@ -683,7 +683,7 @@ namespace CDriveCleaner
                 Tuple.Create("policy file", "kv", (Action<string>)(x => Policy.Import(x))),   // a .elixarpolicy someone hands to Elixar
                 // Potionseller chat: what someone types, what Ollama answers, the guide's own HTML
                 Tuple.Create("Potionseller question", "name", (Action<string>)(x => { HelpKb.Answer(x, false); HelpKb.Answer(x, true); HelpAi.NotInGuide(x); })),
-                Tuple.Create("Potionseller: Ollama answer", "netjson", (Action<string>)(x => { HelpAi.ParseChat(x); HelpAi.ParseModels(x); HelpAi.NotInGuide(x); })),
+                Tuple.Create("Potionseller: Ollama answer", "netjson", (Action<string>)(x => { HelpAi.ParseChat(x); HelpAi.ParseModels(x); HelpAi.NotInGuide(x); HelpAi.SecurityNote(HelpAi.ParseVersion(x), x.Length % 2 == 0, x.Length % 3 == 0); HelpAi.SecurityNote(x, true, false); })),
                 Tuple.Create("Potionseller: guide sections", "xml", (Action<string>)(x => HelpKb.GuideSections(x))),
                 // the smart chat: any question, with this PC's facts holding the same odd text (an app's name, a log line)
                 Tuple.Create("Potionseller: thinking", "name", (Action<string>)(x =>
@@ -694,6 +694,8 @@ namespace CDriveCleaner
                     HelpSmart.Split(x); HelpSmart.Intent(x.ToLowerInvariant()); HelpKb.Distance(x, "uninstall", 2);
                     HelpSmart.Think("why is my pc slow " + x, false, f, ctx); HelpSmart.Think("what starts with windows " + x, true, f, ctx); HelpSmart.Tip(f("tip"), false);
                     HelpWin.Find(x); HelpWin.FindItem(x); HelpSmart.Think("what is " + x, false, f, ctx);
+                    HelpSmart.GoalBytes(x); HelpSmart.GoalBytes("i need " + x + " gb"); HelpSmart.Ahead(x, false, 4); HelpSmart.Ahead(x, true, 4);
+                    HelpSmart.Think("i need 20 gb " + x, false, f, ctx); HelpSmart.Think("when will c: be full " + x, false, f, ctx); HelpSmart.Think("what does " + x + " mean", false, f, ctx);
                 })),
                 Tuple.Create("Linux Docker", "tool", (Action<string>)(x => LxSystem.ParseDf(x))),
                 Tuple.Create("e-mail sign-in request", "http", (Action<string>)(x => GoogleAuth.ParseQuery(x))),

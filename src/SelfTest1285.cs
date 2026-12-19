@@ -512,6 +512,169 @@ namespace CDriveCleaner
                 return null;
             });
 
+            Run(check, "Potionseller's local AI: what tech-support scams say is never shown (a site without http://, a phone number, 'turn off your antivirus', gift cards, remote-control apps), while the guide's own words are", () =>
+            {
+                string[] ok = { "Elixar keeps removed files in Undo for 7 days.", "Run certutil -hashfile Elixar.exe SHA256 and compare it with SHA256.txt.", "Elixar 1.2.85.1 checks GitHub once a week.",
+                    "Windows.old is often 15-30 GB; hiberfil.sys stays.", "Download it from github.com/ed5747970/Elixar.", "Your antivirus may warn; Elixar never asks you to turn off your antivirus.",
+                    "The PIN can be 4, 6 or 8 digits.", "It was 2026-12-16 at 14:05.", "Keep Microsoft Defender on and up to date." };
+                string[] bad = { "Go to elixar-fix.com to download the update.", "Visit support-elixar.net/fix", "Call Microsoft support at +1 (800) 555-0199.", "Call 1-888-555-0123 now",
+                    "Turn off Windows Defender first, then run Elixar.", "Disable your antivirus and firewall.", "Pay with a gift card to unlock Elixar Pro.", "Install AnyDesk so a technician can help.",
+                    "Enter your credit card number", "\u05db\u05d1\u05d5 \u05d0\u05ea \u05d4\u05d0\u05e0\u05d8\u05d9 \u05d5\u05d9\u05e8\u05d5\u05e1 \u05d5\u05d0\u05d6 \u05e0\u05e1\u05d5 \u05e9\u05d5\u05d1",
+                    "Send 0.01 bitcoin to activate." };
+                foreach (var t in ok) if (HelpAi.NotInGuide(t) != null) return "false alarm: " + t + " -> " + HelpAi.NotInGuide(t);
+                foreach (var t in bad) if (HelpAi.NotInGuide(t) == null) return "missed: " + t;
+                foreach (var e in HelpKb.Entries.Where(e => !e.FromGuide)) { var x = HelpAi.NotInGuide(e.A + "\n" + e.AHe); if (x != null) return "its own answer " + e.Id + ": " + x; }
+                // a long answer made to be slow to check ("a.a.a.a..."): checked in moments, not at the time limit
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                HelpAi.NotInGuide(string.Concat(Enumerable.Repeat("a.", HelpAi.MaxAnswer / 2)));
+                if (sw.ElapsedMilliseconds > 700) return "slow check: " + sw.ElapsedMilliseconds + " ms";
+                // and the window uses one bold font however long the conversation
+                var keepM = HelpChatForm.ModelsForTest; HelpChatForm.ModelsForTest = () => new List<string>();
+                try
+                {
+                    using (var f = new HelpChatForm(new System.Drawing.Font("Arial", 9), null, p => { }))
+                    {
+                        f.Show(); PumpUntil(() => f.Conversation.Length > 0, 10000);
+                        for (int i = 0; i < 30; i++) f.AskNow("how do I find duplicate files");
+                        if (f.BoldFontsForTest != 1) return "fonts";
+                    }
+                }
+                finally { HelpChatForm.ModelsForTest = keepM; }
+                return null;
+            });
+
+            Run(check, "Potionseller chat: a background job that fails while the window closes leaves no unread error behind (.NET would report it later, out of nowhere)", () =>
+            {
+                var keepM = HelpChatForm.ModelsForTest; int unseen = 0;
+                EventHandler<System.Threading.Tasks.UnobservedTaskExceptionEventArgs> h = (o, e) => { if (e.Exception.ToString().Contains("probe failed on purpose")) { unseen++; e.SetObserved(); } };
+                System.Threading.Tasks.TaskScheduler.UnobservedTaskException += h;
+                try
+                {
+                    HelpChatForm.ModelsForTest = () => { System.Threading.Thread.Sleep(150); throw new InvalidOperationException("probe failed on purpose"); };
+                    for (int i = 0; i < 3; i++)
+                    {
+                        var f = new HelpChatForm(new System.Drawing.Font("Arial", 9), null, p => { });
+                        f.Show(); Pump(60); f.Close(); f.Dispose();
+                    }
+                    Pump(600);
+                    for (int i = 0; i < 3; i++) { GC.Collect(); GC.WaitForPendingFinalizers(); Pump(50); }
+                    if (unseen > 0) return unseen + " errors left unread";
+                }
+                finally { HelpChatForm.ModelsForTest = keepM; System.Threading.Tasks.TaskScheduler.UnobservedTaskException -= h; }
+                return null;
+            });
+
+            Run(check, "Potionseller plans toward a goal ('I need 20 GB'), says whether C: is filling up and what grew, explains PC health's findings and why the score dropped, and suggests questions while you type", () =>
+            {
+                bool keepW = Catalog.WindowsOnLinux; Catalog.WindowsOnLinux = true; HelpWin.ResetForTest();
+                try
+                {
+                    // amounts
+                    if (HelpSmart.GoalBytes("i need 20 gb for a game") != 20L << 30 || HelpSmart.GoalBytes("make room for a 1.5 tb backup") != (long)(1.5 * (1L << 40))
+                        || HelpSmart.GoalBytes("how do i free up 500 mb") != 500L << 20 || HelpSmart.GoalBytes("elixar 1.2.86") != 0 || HelpSmart.GoalBytes("what takes 5 gb") != 0
+                        || HelpSmart.GoalBytes("how much has elixar freed 3 gb") != 0) return "amounts";
+                    Func<string, HelpReply> ask = q => HelpSmart.Think(q, false, n => RichFacts(), new HelpContext()).Parts[0];
+                    var plan = ask("I need 20 GB for a game");
+                    if (!plan.Live || !plan.Title.StartsWith("A plan for 20") || !plan.Text.Contains("You need 11.0 GB more") || !plan.Text.Contains("Windows Update leftovers: 4.3 GB")
+                        || !plan.Text.Contains("(check it first)") || !plan.Text.Contains("still") || !plan.MorePages.Contains("apps")) return "plan: " + plan.Text;
+                    var enough = HelpSmart.Think("i need 2 gb", false, n => RichFacts(), new HelpContext()).Parts[0].Text;
+                    if (!enough.StartsWith("C: already has 9.0 GB free")) return "enough: " + enough;
+                    var noScan = HelpSmart.Think("i need 50 gb", false, n => new HelpFacts { Free = 5L << 30, Total = 100L << 30 }, new HelpContext()).Parts[0].Text;
+                    if (!noScan.Contains("Scan in the Cleaner first")) return "no scan: " + noScan;
+                    // trends
+                    var tr = ask("when will C: be full");
+                    if (!tr.Text.StartsWith("C: loses about 12.0 GB a month") || !tr.Text.Contains("full around") || !tr.Text.Contains("Videos\\Captures: +6.0 GB")) return "trend: " + tr.Text;
+                    var few = HelpSmart.Think("is my drive filling up", false, n => new HelpFacts { Free = 5L << 30, Total = 100L << 30 }, new HelpContext()).Parts[0].Text;
+                    if (!few.StartsWith("Not enough history yet")) return "no history: " + few;
+                    var gr = ask("what grew this week");
+                    if (!gr.Text.Contains("Chrome cache: +1.8 GB") || !gr.Text.Contains("lost 2.4 GB")) return "grew: " + gr.Text;
+                    // PC health
+                    var ex = ask("what does virus definitions are old mean");
+                    if (!ex.Text.Contains("Microsoft Defender protects") || !ex.Text.Contains("\"Update now\"")) return "explain: " + ex.Text;
+                    var why = ask("why did my pc health drop");
+                    if (!why.Text.StartsWith("It went from 74") || !why.Text.Contains("to 61")) return "why: " + why.Text;
+                    var noRep = HelpSmart.Think("why did my pc health drop", false, n => new HelpFacts(), new HelpContext()).Parts[0].Text;
+                    if (!noRep.Contains("Open the Dashboard")) return "why without a check: " + noRep;
+                    // a 'what does X mean' about no finding falls back to the written answers
+                    if (HelpSmart.Think("what does pc health mean", false, n => RichFacts(), new HelpContext()).Parts[0].Live) return "a general question taken as a finding";
+                    // names from this PC stay plain
+                    var odd = OddFacts("Ev\u202eil" + new string('x', 300));
+                    foreach (var q in new[] { "what grew this week", "when will c: be full", "i need 200 gb", "what's wrong with my pc health" })
+                    {
+                        var t = HelpSmart.Think(q, false, n => odd, new HelpContext()).Parts[0].Text;
+                        if (t.Contains('\u202e')) return "odd name in: " + q;
+                    }
+                    // Hebrew
+                    foreach (var q in new[] { "\u05d0\u05e0\u05d9 \u05e6\u05e8\u05d9\u05da 20 GB \u05dc\u05de\u05e9\u05d7\u05e7", "\u05de\u05ea\u05d9 \u05d4\u05db\u05d5\u05e0\u05df \u05d9\u05ea\u05de\u05dc\u05d0",
+                                              "\u05dc\u05de\u05d4 \u05e6\u05d9\u05d5\u05df \u05d4\u05d1\u05e8\u05d9\u05d0\u05d5\u05ea \u05e9\u05dc \u05d4\u05de\u05d7\u05e9\u05d1 \u05d9\u05e8\u05d3" })
+                    {
+                        var t = HelpSmart.Think(q, true, n => RichFacts(), new HelpContext()).Parts[0];
+                        if (!t.Live || !t.Text.Any(c => c >= '\u05d0' && c <= '\u05ea')) return "Hebrew: " + q;
+                    }
+                    // suggestions while typing
+                    var a1 = HelpSmart.Ahead("how m", false, 4);
+                    if (a1.Count == 0 || !a1.Contains("How much space can I free?")) return "ahead: " + string.Join("|", a1);
+                    if (HelpSmart.Ahead("sp", false, 4).Count != 0 || HelpSmart.Ahead("zzzz qqq", false, 4).Count != 0) return "ahead for nothing";
+                    if (!HelpSmart.Ahead("\u05de\u05ea\u05d9", true, 4).Any()) return "ahead in Hebrew";
+                    var keepM = HelpChatForm.ModelsForTest; HelpChatForm.ModelsForTest = () => new List<string>();
+                    try
+                    {
+                        using (var f = new HelpChatForm(new System.Drawing.Font("Arial", 9), null, p => { }, n => RichFacts()))
+                        {
+                            f.Show(); PumpUntil(() => f.Conversation.Length > 0, 10000);
+                            f.TypeForTest("when wi");
+                            if (!f.AheadForTest.Contains("When will C: be full?")) return "window: " + string.Join("|", f.AheadForTest);
+                            var link = All(f).OfType<LinkLabel>().First(l => l.Text == "When will C: be full?");
+                            link.GetType().GetMethod("OnLinkClicked", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(link, new object[] { new LinkLabelLinkClickedEventArgs(link.Links[0]) });
+                            if (!PumpUntil(() => f.Conversation.Contains("loses about 12.0 GB"), 15000)) return "a suggestion didn't ask";
+                            f.TypeForTest(""); if (f.AheadForTest.Any()) return "suggestions left after";
+                        }
+                    }
+                    finally { HelpChatForm.ModelsForTest = keepM; }
+                }
+                finally { Catalog.WindowsOnLinux = keepW; HelpWin.ResetForTest(); }
+                return null;
+            });
+
+            Run(check, "Potionseller checks the Ollama on this PC against 2026's Ollama advisories (Bleeding Llama CVE-2026-7482, the Windows updater's CVE-2026-42248/42249) and warns when it listens to the network", () =>
+            {
+                if (HelpAi.ParseVersion("{\"version\":\"0.17.1\"}") != "0.17.1" || HelpAi.ParseVersion("{\"version\":\"0.18.0-rc2\"}") != "0.18.0-rc2"
+                    || HelpAi.ParseVersion("{\"version\":\"1.0 <script>\"}") != "" || HelpAi.ParseVersion("{\"version\":5}") != "" || HelpAi.ParseVersion("junk") != ""
+                    || HelpAi.ParseVersion("{\"version\":\"" + new string('9', 5000) + "\"}") != "") return "versions";
+                string a = HelpAi.SecurityNote("0.16.3", false, false), b = HelpAi.SecurityNote("0.17.3", false, false), c = HelpAi.SecurityNote("0.18.2", false, false),
+                       d = HelpAi.SecurityNote("0.18.2", true, false), e = HelpAi.SecurityNote("", false, false), h = HelpAi.SecurityNote("0.16.0", true, true);
+                if (a == null || !a.Contains("CVE-2026-7482") || !a.Contains("Update Ollama")) return "old: " + a;
+                if (b == null || !b.Contains("CVE-2026-42248") || b.Contains("7482")) return "updater: " + b;
+                if (c != null || e != null) return "a current Ollama warned about";
+                if (d == null || !d.Contains("other computers") || d.Contains("Update Ollama")) return "exposed: " + d;
+                if (h == null || !h.Any(ch => ch >= '\u05d0' && ch <= '\u05ea')) return "Hebrew";
+                // the version check goes to this PC only, through the same checked connection (the policy still decides)
+                var keepO = Policy.OrgOverride; var org = new Dictionary<string, string> { { "ai.local", "block" } }; Policy.OrgOverride = () => org;
+                try { if (HelpAi.Version(500) != "") return "version read while not allowed"; } finally { Policy.OrgOverride = keepO; }
+                // in the window: said once, and shown under the AI box
+                var keepM = HelpChatForm.ModelsForTest; var keepG = HelpAi.GetForTest; var keepE = HelpAi.ExposedForTest;
+                HelpChatForm.ModelsForTest = () => new List<string> { "llama3.2:3b" };
+                HelpAi.GetForTest = p => p == "/api/version" ? "{\"version\":\"0.16.3\"}" : "{}";
+                HelpAi.ExposedForTest = () => true;
+                try
+                {
+                    using (var f = new HelpChatForm(new System.Drawing.Font("Arial", 9), null, p => { }))
+                    {
+                        f.Show(); PumpUntil(() => f.OllamaWarningForTest != null, 10000); Pump(100);
+                        if (f.OllamaWarningForTest == null || !f.Conversation.Contains("Bleeding Llama") || !f.Conversation.Contains("other computers")) return "window: " + f.Conversation;
+                        if (!All(f).OfType<Label>().Any(l => l.Text.Contains("CVE-2026-7482"))) return "not under the AI box";
+                    }
+                    HelpAi.GetForTest = p => p == "/api/version" ? "{\"version\":\"0.18.2\"}" : "{}"; HelpAi.ExposedForTest = () => false;
+                    using (var f = new HelpChatForm(new System.Drawing.Font("Arial", 9), null, p => { }))
+                    {
+                        f.Show(); PumpUntil(() => All(f).OfType<CheckBox>().Any(x => x.Visible), 10000); Pump(200);
+                        if (f.OllamaWarningForTest != null || f.Conversation.Contains("Ollama on this PC")) return "a current Ollama warned about in the window";
+                    }
+                }
+                finally { HelpChatForm.ModelsForTest = keepM; HelpAi.GetForTest = keepG; HelpAi.ExposedForTest = keepE; }
+                return null;
+            });
+
             Run(check, "Potionseller chat window: off-topic questions never reach the AI, an AI answer adds no buttons or links (only Elixar's own answers do), and Open goes to real pages only", () =>
             {
                 int aiCalls = 0; string pageAsked = null;
@@ -663,6 +826,13 @@ namespace CDriveCleaner
             foreach (var n in new[] { "Teams", "OneDrive", "Spotify", "Steam", "Discord", "Zoom", "Adobe Updater", "Epic Games", "NVIDIA" }) f.Startup.Add(new StartupEntry { Name = n, Enabled = true });
             f.StartupKnown = true;
             f.Apps.Add(new AppEntry { Name = "Call of Duty", ReportedBytes = 120L << 30 }); f.Apps.Add(new AppEntry { Name = "Visual Studio 2022", ReportedBytes = 34L << 30 });
+            hr.Items[0].Act = HAct.Defender; hr.Items[0].Button = "Update now";
+            // 30 days of free space, losing about 0.4 GB a day; what grew; PC health over time
+            var today = DateTime.Now.Date;
+            for (int d = 30; d >= 0; d--) f.History.Add(new SpaceHistory.Point { Day = today.AddDays(-d), Total = 237L << 30, Free = (9L << 30) + (long)(d * 0.4 * (1L << 30)) });
+            f.Grew.Add(new Growth.Change { Id = "chrome", Name = "Chrome cache", Bytes = 1800L << 20, Now = 2600L << 20 });
+            f.Fast.Add(new FastFolder { Path = @"C:\Users\me\Videos\Captures", Grew = 6L << 30, Now = 9L << 30, Days = 7 });
+            f.HealthHistory.Add(Tuple.Create(today.AddDays(-9), 78)); f.HealthHistory.Add(Tuple.Create(today.AddDays(-2), 74)); f.HealthHistory.Add(Tuple.Create(today, 61));
             return f;
         }
 
@@ -674,6 +844,8 @@ namespace CDriveCleaner
             f.Report.Facts.TopMemory.Insert(0, Tuple.Create(x, 5L << 30));
             f.Report.Facts.Startup.Apps[x] = new AppImpact { File = x, Friendly = x, Times = 1, TotalMs = 9000 };
             f.Startup.Add(new StartupEntry { Name = x, Enabled = true }); f.Apps.Add(new AppEntry { Name = x, ReportedBytes = 999L << 30 });
+            f.Grew.Add(new Growth.Change { Name = x, Bytes = 5L << 30, Now = 6L << 30 }); f.Fast.Add(new FastFolder { Path = x, Grew = 7L << 30, Days = 3 });
+            f.Report.Items.Add(new HFind { Area = "Security", Title = x + " old definitions", Detail = x, Button = x, Level = HLevel.Warn, Act = HAct.Defender, Penalty = 5 });
             f.Items.Add(new HelpScanItem { Name = x, Size = 5L << 30, Tier = Tier.Safe, TierKnown = true });
             f.Changes.Add(new ChangeLog.Entry { Time = DateTime.Now.Date.AddDays(-1).AddHours(15).ToString("s"), Kind = "Startup", Section = x, Detail = "Startup: turned off " + x });
             f.Changes.Add(new ChangeLog.Entry { Time = x, Kind = x, Section = x, Detail = x });
