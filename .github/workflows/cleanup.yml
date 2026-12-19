@@ -1,0 +1,84 @@
+# Actions > Cleanup > Run workflow: deletes old releases, their tags and old work branches, all at once.
+# It never touches: the releases and tags typed in "keep", the release GitHub shows as Latest (the one the
+# in-app updater reads), the default branch (main), protected branches, or a branch with an open pull request.
+# Nothing is deleted unless DELETE is typed in the confirm box. Deleted releases cannot be restored.
+name: Cleanup
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type DELETE to confirm (deleted releases cannot be restored)'
+        required: true
+        default: ''
+      keep:
+        description: 'Releases and tags to keep, separated by spaces'
+        required: true
+        default: 'v1.2.86 v1.2.85'
+permissions:
+  contents: write
+concurrency:
+  group: cleanup
+  cancel-in-progress: false
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Delete old releases, tags and branches
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          CONFIRM: ${{ github.event.inputs.confirm }}
+          KEEP: ${{ github.event.inputs.keep }}
+        run: |
+          set -euo pipefail
+          say() { echo "$1"; echo "$1" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"; }
+          if [ "$CONFIRM" != "DELETE" ]; then
+            echo "::error::Type DELETE in the confirm box to run the cleanup. Nothing was deleted."; exit 1
+          fi
+          safe='^[A-Za-z0-9._/-]{1,200}$'
+          keep=()
+          for t in $KEEP; do
+            if ! [[ "$t" =~ ^v{1,2}[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::'$t' is not a version like v1.2.86. Nothing was deleted."; exit 1; fi
+            keep+=("$t")
+          done
+          if [ ${#keep[@]} -eq 0 ]; then echo "::error::Keep at least one release. Nothing was deleted."; exit 1; fi
+          latest=$(gh api "repos/$REPO/releases/latest" --jq .tag_name 2>/dev/null || true)
+          if [ -n "$latest" ]; then keep+=("$latest"); fi
+          default=$(gh api "repos/$REPO" --jq .default_branch)
+          if ! [[ "$default" =~ $safe ]]; then echo "::error::Unexpected default branch name. Nothing was deleted."; exit 1; fi
+          open_prs=$(gh api --paginate "repos/$REPO/pulls?state=open&per_page=100" --jq '.[].head.ref')
+          kept() { local x; for x in "${keep[@]}"; do [ "$x" = "$1" ] && return 0; done; return 1; }
+          has_pr() { printf '%s\n' "$open_prs" | grep -qxF -- "$1"; }
+
+          say "### Cleanup"
+          say "Kept: ${keep[*]} and branch $default"
+          failed=0; nrel=0; ntag=0; nbr=0
+
+          while read -r id tag; do
+            [ -n "${id:-}" ] || continue
+            if kept "$tag"; then continue; fi
+            if ! [[ "$id" =~ ^[0-9]+$ ]]; then continue; fi
+            if gh api -X DELETE "repos/$REPO/releases/$id" > /dev/null; then say "- deleted release $tag"; nrel=$((nrel+1)); else say "- FAILED release $tag"; failed=$((failed+1)); fi
+          done < <(gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[] | "\(.id) \(.tag_name)"')
+
+          while read -r tag; do
+            [ -n "${tag:-}" ] || continue
+            if kept "$tag"; then continue; fi
+            if ! [[ "$tag" =~ $safe ]]; then say "- skipped tag with an unusual name"; continue; fi
+            if gh api -X DELETE "repos/$REPO/git/refs/tags/$tag" > /dev/null; then say "- deleted tag $tag"; ntag=$((ntag+1)); else say "- FAILED tag $tag"; failed=$((failed+1)); fi
+          done < <(gh api --paginate "repos/$REPO/tags?per_page=100" --jq '.[].name')
+
+          while read -r br prot; do
+            [ -n "${br:-}" ] || continue
+            if [ "$br" = "$default" ]; then continue; fi
+            if [ "$prot" = "true" ]; then say "- kept protected branch $br"; continue; fi
+            if has_pr "$br"; then say "- kept $br (it has an open pull request)"; continue; fi
+            if ! [[ "$br" =~ $safe ]]; then say "- skipped branch with an unusual name"; continue; fi
+            if gh api -X DELETE "repos/$REPO/git/refs/heads/$br" > /dev/null; then nbr=$((nbr+1)); else say "- FAILED branch $br"; failed=$((failed+1)); fi
+          done < <(gh api --paginate "repos/$REPO/branches?per_page=100" --jq '.[] | "\(.name) \(.protected)"')
+
+          say ""
+          say "Deleted $nrel releases, $ntag tags and $nbr branches. Failed: $failed."
+          if [ "$failed" -ne 0 ]; then exit 1; fi
