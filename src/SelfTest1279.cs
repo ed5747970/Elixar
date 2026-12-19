@@ -697,6 +697,31 @@ namespace CDriveCleaner
                     HelpSmart.GoalBytes(x); HelpSmart.GoalBytes("i need " + x + " gb"); HelpSmart.Ahead(x, false, 4); HelpSmart.Ahead(x, true, 4);
                     HelpSmart.Think("i need 20 gb " + x, false, f, ctx); HelpSmart.Think("when will c: be full " + x, false, f, ctx); HelpSmart.Think("what does " + x + " mean", false, f, ctx);
                 })),
+                // 1.2.89: follow-ups on a list, vague questions, a pasted folder path, the wordings learned from your picks
+                Tuple.Create("Potionseller: follow-ups and paths", "name", (Action<string>)(x =>
+                {
+                    Func<string, HelpFacts> f = n => SelfTest1285.OddFacts(x);
+                    var ctx = new HelpContext();
+                    HelpSmart.Think("what are the biggest items", false, f, ctx); HelpSmart.Think("is the first one " + x, false, f, ctx); HelpSmart.Think("what about " + x, true, f, ctx);
+                    HelpSmart.Think("which apps take the most space", false, f, ctx); HelpSmart.Think(x + " the second one", false, f, ctx); HelpSmart.Think("can i delete it " + x, false, f, ctx);
+                    HelpSmart.Think("what starts with windows", false, f, ctx); HelpSmart.Think("the last one " + x, false, f, ctx); HelpSmart.Vague(x); HelpSmart.Nearest(x, false, 3); HelpSmart.Nearest(x, true, 3);
+                    HelpPath.FindPath(x); HelpPath.FindPath("what is C:\\" + x); HelpPath.FindPath("%" + x); string prob; HelpPath.Normalize(x, out prob); HelpPath.Normalize("C:\\" + x, out prob);
+                    HelpPath.Explain(x, false, f("grew")); HelpPath.Explain("C:\\" + x, true, f("grew")); HelpSmart.Think("what is C:\\Windows\\" + x, false, f, ctx); HelpSmart.Think("\"C:\\" + x + "\"", true, f, ctx);
+                    HelpLearn.Key(x);
+                })),
+                Tuple.Create("Potionseller: learned wordings file", "kv", (Action<string>)(x =>
+                {
+                    string file = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "elixar-fuzz-learned-" + System.Threading.Thread.CurrentThread.ManagedThreadId + ".txt");
+                    var keepF = HelpLearn.OverrideFile;
+                    try
+                    {
+                        System.IO.File.WriteAllText(file, x.Replace("=", "\t"));
+                        HelpLearn.OverrideFile = file; HelpLearn.ResetForTest();
+                        int n = HelpLearn.Count; HelpLearn.Lookup(x); HelpLearn.Lookup("my pc is bad");
+                        if (n > HelpLearn.Max) throw new Exception("more than the cap");
+                    }
+                    finally { HelpLearn.OverrideFile = keepF; HelpLearn.ResetForTest(); try { System.IO.File.Delete(file); } catch { } }
+                })),
                 Tuple.Create("Linux Docker", "tool", (Action<string>)(x => LxSystem.ParseDf(x))),
                 Tuple.Create("e-mail sign-in request", "http", (Action<string>)(x => GoogleAuth.ParseQuery(x))),
                 Tuple.Create("e-mail client file", "netjson", (Action<string>)(x => { string e; GoogleAuth.ParseClientFile(x, out e); })),
@@ -709,6 +734,9 @@ namespace CDriveCleaner
                 Tuple.Create("Cure: a PC's report", "json", (Action<string>)(s => { CureReport r = null; try { r = CureProtocol.Json().Deserialize<CureReport>(s); } catch { } if (r != null) CureProtocol.Clean(r); })),   // the server answers any reading error with "Not a report."
 #endif
             };
+            // a typed path is only read as text while fuzzing (reading C:\Windows for real would only measure the disk)
+            var keepPath = HelpPath.ResolveOverride; HelpPath.ResolveOverride = p => null;
+            try {
             foreach (var t in targets)
             {
                 var rnd = new Random(seed ^ t.Item1.GetHashCode());
@@ -725,6 +753,7 @@ namespace CDriveCleaner
                 if (bad == null && worst > 2000) bad = t.Item1 + ": " + worst + " ms on " + Show(worstIn);
                 if (bad != null) break;
             }
+            } finally { HelpPath.ResolveOverride = keepPath; }
             // database headers: random first pages never break the estimate (and it never exceeds the file)
             if (bad == null)
             {

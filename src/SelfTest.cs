@@ -51,6 +51,8 @@ namespace CDriveCleaner
         public static int Run(bool showResult)
         {
             Sounds.Quiet = true;   // the self-test records which sound would play; it never plays one
+            // Potionseller learns from "Did you mean" picks: the self-test's picks go to a file of its own (never your real one)
+            HelpLearn.OverrideFile = Path.Combine(Path.GetTempPath(), "elixar-selftest-learned-" + Guid.NewGuid().ToString("N") + ".txt"); HelpLearn.ResetForTest();
             var rep = new StringBuilder();
             int fails = 0;
             if (Lx.On) Catalog.WindowsOnLinux = true;   // sections 1-4 check Windows' lists and logic; 4L checks Linux
