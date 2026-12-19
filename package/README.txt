@@ -63,6 +63,9 @@ NEW IN 1.2.86
   grew this week?" use the daily free-space history; "Why did my PC
   health drop?" explains each finding and the button that fixes it;
   matching questions appear as you type.
+- When the chat finds Ollama, it checks it against 2026's Ollama
+  advisories (Bleeding Llama, CVE-2026-7482; the Windows updater's
+  CVE-2026-42248/42249) and warns if Ollama listens to the network.
 - Security and bug check rounds on Potionseller chat. An answer from
   your local AI is not shown when it names a website (even without
   http://), gives a phone number, tells you to turn off your antivirus

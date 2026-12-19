@@ -127,7 +127,13 @@ namespace CDriveCleaner
         {
             // the policy (Policy manager, or the organization's) can turn the local AI off: then no connection at all, not even the check
             if (!Policy.Allowed("ai.local")) { aiNote.Text = Lang.T("The local AI is turned off by the policy; answers come from Elixar's guide."); return; }
-            Task.Factory.StartNew(() => ModelsForTest != null ? ModelsForTest() : HelpAi.Models(1500)).ContinueWith(t => Seen(t, () =>
+            string ver = ""; bool exposed = false;
+            Task.Factory.StartNew(() =>
+            {
+                var ms = ModelsForTest != null ? ModelsForTest() : HelpAi.Models(1500);
+                if (ms != null && ms.Count > 0) { try { ver = HelpAi.Version(1500); exposed = HelpAi.ExposedToNetwork(); } catch { } }   // is that Ollama itself safe?
+                return ms;
+            }).ContinueWith(t => Seen(t, () =>
             {
                 var models = t.IsFaulted || t.Result == null ? new List<string>() : t.Result;
                 if (models.Count == 0) { aiNote.Text = Lang.T("Want smarter answers? Install Ollama with a model, then open this chat again."); return; }
@@ -137,9 +143,18 @@ namespace CDriveCleaner
                 aiModel.SelectedIndex = Math.Max(0, models.IndexOf(saved));
                 aiBox.Visible = true; aiModel.Visible = true;
                 aiNote.Text = Lang.T("Only this PC (127.0.0.1); AI answers can be wrong.");
+                ollamaWarning = HelpAi.SecurityNote(ver, exposed, He);
+                if (ollamaWarning != null)
+                {
+                    aiNote.Text = ollamaWarning; aiNote.ForeColor = Theme.MapFore(Color.FromArgb(170, 60, 0));
+                    Say("Potionseller", H("A word about the Ollama on this PC: ", "מילה על Ollama במחשב הזה: ") + ollamaWarning, false);
+                }
                 aiBox.Checked = Settings.Get("PotionsellerAi", "0") == "1";
             }));
         }
+
+        string ollamaWarning;   // a known hole in the Ollama on this PC, or it listening to the network (null: none known)
+        public string OllamaWarningForTest { get { return ollamaWarning; } }
 
         void OnAiBox()
         {
@@ -147,7 +162,8 @@ namespace CDriveCleaner
             if (Settings.Get("PotionsellerAiAsked", "0") != "1")
             {
                 var r = Lang.Box(this, "Potionseller will send your questions, with the matching parts of Elixar's guide, to the Ollama program on this PC (127.0.0.1).\n\n" +
-                                       "Nothing leaves this PC. AI answers can be wrong, so the guide's own answer is shown with them.\n\nTurn it on?",
+                                       "Nothing leaves this PC. AI answers can be wrong, so the guide's own answer is shown with them.\n\n" +
+                                       (ollamaWarning != null ? ollamaWarning + "\n\n" : "") + "Turn it on?",
                                  "Potionseller chat", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
                 if (r != DialogResult.Yes) { aiBox.Checked = false; return; }
                 Settings.Set("PotionsellerAiAsked", "1");

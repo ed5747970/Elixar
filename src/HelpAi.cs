@@ -36,6 +36,70 @@ namespace CDriveCleaner
             return l;
         }
 
+        // ---------- is the Ollama on this PC itself safe? (2026's Ollama advisories) ----------
+        // Elixar never asks Ollama to load, create or download a model and never updates it: only /api/tags, /api/version and
+        // /api/chat. But the Ollama program can have holes of its own, and an Ollama that listens to the network has no password.
+
+        public static string Version(int timeoutMs)
+        {
+            try { return ParseVersion(GetForTest != null ? GetForTest("/api/version") : Http("GET", "/api/version", null, timeoutMs)); }
+            catch { return ""; }
+        }
+
+        // "0.17.1" from {"version":"0.17.1"} ("" when it isn't a plain version number)
+        public static string ParseVersion(string json)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(json) || json.Length > 4096) return "";
+                var o = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = 4096, RecursionLimit = 4 }.DeserializeObject(json) as Dictionary<string, object>;
+                object v; if (o == null || !o.TryGetValue("version", out v) || !(v is string)) return "";
+                string s = (string)v;
+                return Regex.IsMatch(s, @"^\d{1,4}\.\d{1,4}\.\d{1,4}(?:-[A-Za-z0-9.]{1,20})?$", RegexOptions.None, TimeSpan.FromMilliseconds(200)) ? s : "";
+            }
+            catch { return ""; }
+        }
+
+        static int[] Nums(string v)
+        {
+            var m = Regex.Match(v ?? "", @"^(\d+)\.(\d+)\.(\d+)", RegexOptions.None, TimeSpan.FromMilliseconds(200));
+            if (!m.Success) return null;
+            try { return new[] { int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value), int.Parse(m.Groups[3].Value) }; } catch { return null; }
+        }
+        static int Cmp(int[] a, int[] b) { for (int i = 0; i < 3; i++) if (a[i] != b[i]) return a[i].CompareTo(b[i]); return 0; }
+
+        // Ollama answers on its port to other computers too (OLLAMA_HOST=0.0.0.0): seen in Windows' own list of listening ports
+        public static Func<bool> ExposedForTest;
+        public static bool ExposedToNetwork()
+        {
+            if (ExposedForTest != null) return ExposedForTest();
+            try
+            {
+                foreach (var ep in System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners())
+                    if (ep.Port == 11434 && !IPAddress.IsLoopback(ep.Address)) return true;
+            }
+            catch { }
+            return false;
+        }
+
+        // a warning about the Ollama on this PC, or null when nothing is known against it
+        public static string SecurityNote(string version, bool exposed, bool hebrew)
+        {
+            var notes = new List<string>();
+            var n = Nums(version);
+            if (n != null && Cmp(n, new[] { 0, 17, 1 }) < 0)
+                notes.Add(hebrew ? "גרסת Ollama הזו (" + version + ") ישנה ויש בה פרצה חמורה (Bleeding Llama, CVE-2026-7482) שמאפשרת לקרוא את הזיכרון שלה מרחוק."
+                                 : "This Ollama (" + version + ") is old and has a serious hole (Bleeding Llama, CVE-2026-7482) that lets others read its memory.");
+            else if (n != null && Cmp(n, new[] { 0, 12, 10 }) >= 0 && Cmp(n, new[] { 0, 17, 5 }) <= 0)
+                notes.Add(hebrew ? "ב-Ollama " + version + " יש פרצות במעדכן האוטומטי של Windows (CVE-2026-42248, CVE-2026-42249)."
+                                 : "Ollama " + version + " has holes in its Windows auto-updater (CVE-2026-42248, CVE-2026-42249).");
+            if (exposed)
+                notes.Add(hebrew ? "Ollama מקבל חיבורים ממחשבים אחרים ברשת, ואין לו סיסמה: כדאי שיקשיב רק למחשב הזה (בלי OLLAMA_HOST=0.0.0.0)."
+                                 : "Ollama accepts connections from other computers on the network, and it has no password: it should listen to this PC only (no OLLAMA_HOST=0.0.0.0).");
+            if (notes.Count == 0) return null;
+            return string.Join(" ", notes) + (n != null && Cmp(n, new[] { 0, 17, 5 }) <= 0 ? (hebrew ? " עדכנו את Ollama לגרסה החדשה ביותר מ-ollama.com." : " Update Ollama to its newest version from ollama.com.") : "");
+        }
+
         public static List<string> ParseModels(string json)
         {
             var l = new List<string>();

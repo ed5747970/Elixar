@@ -636,6 +636,45 @@ namespace CDriveCleaner
                 return null;
             });
 
+            Run(check, "Potionseller checks the Ollama on this PC against 2026's Ollama advisories (Bleeding Llama CVE-2026-7482, the Windows updater's CVE-2026-42248/42249) and warns when it listens to the network", () =>
+            {
+                if (HelpAi.ParseVersion("{\"version\":\"0.17.1\"}") != "0.17.1" || HelpAi.ParseVersion("{\"version\":\"0.18.0-rc2\"}") != "0.18.0-rc2"
+                    || HelpAi.ParseVersion("{\"version\":\"1.0 <script>\"}") != "" || HelpAi.ParseVersion("{\"version\":5}") != "" || HelpAi.ParseVersion("junk") != ""
+                    || HelpAi.ParseVersion("{\"version\":\"" + new string('9', 5000) + "\"}") != "") return "versions";
+                string a = HelpAi.SecurityNote("0.16.3", false, false), b = HelpAi.SecurityNote("0.17.3", false, false), c = HelpAi.SecurityNote("0.18.2", false, false),
+                       d = HelpAi.SecurityNote("0.18.2", true, false), e = HelpAi.SecurityNote("", false, false), h = HelpAi.SecurityNote("0.16.0", true, true);
+                if (a == null || !a.Contains("CVE-2026-7482") || !a.Contains("Update Ollama")) return "old: " + a;
+                if (b == null || !b.Contains("CVE-2026-42248") || b.Contains("7482")) return "updater: " + b;
+                if (c != null || e != null) return "a current Ollama warned about";
+                if (d == null || !d.Contains("other computers") || d.Contains("Update Ollama")) return "exposed: " + d;
+                if (h == null || !h.Any(ch => ch >= '\u05d0' && ch <= '\u05ea')) return "Hebrew";
+                // the version check goes to this PC only, through the same checked connection (the policy still decides)
+                var keepO = Policy.OrgOverride; var org = new Dictionary<string, string> { { "ai.local", "block" } }; Policy.OrgOverride = () => org;
+                try { if (HelpAi.Version(500) != "") return "version read while not allowed"; } finally { Policy.OrgOverride = keepO; }
+                // in the window: said once, and shown under the AI box
+                var keepM = HelpChatForm.ModelsForTest; var keepG = HelpAi.GetForTest; var keepE = HelpAi.ExposedForTest;
+                HelpChatForm.ModelsForTest = () => new List<string> { "llama3.2:3b" };
+                HelpAi.GetForTest = p => p == "/api/version" ? "{\"version\":\"0.16.3\"}" : "{}";
+                HelpAi.ExposedForTest = () => true;
+                try
+                {
+                    using (var f = new HelpChatForm(new System.Drawing.Font("Arial", 9), null, p => { }))
+                    {
+                        f.Show(); PumpUntil(() => f.OllamaWarningForTest != null, 10000); Pump(100);
+                        if (f.OllamaWarningForTest == null || !f.Conversation.Contains("Bleeding Llama") || !f.Conversation.Contains("other computers")) return "window: " + f.Conversation;
+                        if (!All(f).OfType<Label>().Any(l => l.Text.Contains("CVE-2026-7482"))) return "not under the AI box";
+                    }
+                    HelpAi.GetForTest = p => p == "/api/version" ? "{\"version\":\"0.18.2\"}" : "{}"; HelpAi.ExposedForTest = () => false;
+                    using (var f = new HelpChatForm(new System.Drawing.Font("Arial", 9), null, p => { }))
+                    {
+                        f.Show(); PumpUntil(() => All(f).OfType<CheckBox>().Any(x => x.Visible), 10000); Pump(200);
+                        if (f.OllamaWarningForTest != null || f.Conversation.Contains("Ollama on this PC")) return "a current Ollama warned about in the window";
+                    }
+                }
+                finally { HelpChatForm.ModelsForTest = keepM; HelpAi.GetForTest = keepG; HelpAi.ExposedForTest = keepE; }
+                return null;
+            });
+
             Run(check, "Potionseller chat window: off-topic questions never reach the AI, an AI answer adds no buttons or links (only Elixar's own answers do), and Open goes to real pages only", () =>
             {
                 int aiCalls = 0; string pageAsked = null;
