@@ -27,8 +27,8 @@ using System.Windows.Forms;
 [assembly: AssemblyDescription("Elixar - the cure for a cluttered PC. Made by Elisar.")]
 [assembly: AssemblyCompany("Elisar")]
 [assembly: AssemblyCopyright("Made by Elisar (c) 2026")]
-[assembly: AssemblyVersion("1.2.87.1")]
-[assembly: AssemblyFileVersion("1.2.87.1")]
+[assembly: AssemblyVersion("1.2.88.1")]
+[assembly: AssemblyFileVersion("1.2.88.1")]
 
 namespace CDriveCleaner
 {

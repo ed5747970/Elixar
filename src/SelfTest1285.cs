@@ -2,6 +2,7 @@
 // only when turned on, only on this PC, and only ever shown as plain text.
 
 using System;
+using System.Text;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows.Forms;
@@ -223,6 +224,56 @@ namespace CDriveCleaner
                 }
                 finally { HelpChatForm.ModelsForTest = keepM; }
                 return null;
+            });
+
+            Run(check, "Potionseller understands other ways to ask about this PC (\"which folder grew the fastest?\", \"largest files on my computer\", \"why is my computer slow to start\", in Hebrew too), and a question about a feature still gets the guide", () =>
+            {
+                var cases = new[] {
+                    "grew|which folder grew the fastest", "grew|what folder is growing the most", "grew|why do i have less space than yesterday", "grew|which folders expanded recently",
+                    "grew|איזו תיקייה גדלה הכי מהר", "trend|how long until my disk is full", "trend|is my storage getting smaller", "biggest|largest files on my computer",
+                    "biggest|which folder is the biggest", "biggest|איזו תיקייה הכי גדולה", "apps|which app takes the most space", "apps|what are the heaviest programs",
+                    "slow|why does my computer lag", "slow|my laptop freezes all the time", "startup-now|why is my computer slow to start", "startup-now|my pc takes forever to boot",
+                    "undo|can i still restore what i cleaned", "health|how healthy is my pc", "last-scan|when was the last clean",
+                    "|what is pc health", "|what is the biggest risk of cleaning the registry", "|how do i make the window bigger", "|how does growth tracking work",
+                    "|how do i add a program to startup", "|what is the policy manager" };
+                var bad = new List<string>();
+                foreach (var c in cases) { var p = c.Split(new[] { '|' }, 2); string got = HelpSmart.Intent(p[1]); if (got != p[0]) bad.Add(p[1] + " -> " + (got.Length == 0 ? "(guide)" : got)); }
+                // the answer names the fastest
+                Catalog.WindowsOnLinux = true;
+                var t = HelpSmart.Think("which folder grew the fastest?", false, n => RichFacts(), new HelpContext());
+                if (t.Parts.Count != 1 || !t.Parts[0].Live || !t.Parts[0].Text.Contains("The fastest: Videos\\Captures, +6.0 GB in 7 days.")) bad.Add("no fastest in: " + (t.Parts.Count > 0 ? t.Parts[0].Text : "?"));
+                return bad.Count == 0 ? null : string.Join("; ", bad.Take(5));
+            });
+
+            Run(check, "Potionseller: a question almost like one it knows (typos, other words) gets that answer and says how it read it; when unsure it asks \"Did you mean...?\" with choices; everyday questions stay off topic", () =>
+            {
+                Catalog.WindowsOnLinux = true;
+                var bad = new List<string>();
+                Func<string, HelpTurn> ask = q => HelpSmart.Think(q, q.Any(ch => ch >= 0x5D0 && ch <= 0x5EA), n => RichFacts(), new HelpContext());
+                foreach (var c in new[] { "whcih foldr grw the fastst|What grew lately", "waht takes up my spase|The biggest items in your last scan",
+                                          "how mutch free space do i hav|Space on C:", "wich programm is the bigest|Your biggest programs",
+                                          "my pc is realy slw|Why it may be slow, and what to do", "which folders are blowing up|What grew lately",
+                                          "whats my computers helth|This PC's health" })
+                {
+                    var p = c.Split('|'); var t = ask(p[0]);
+                    if (t.Parts.Count != 1 || !t.Parts[0].Near || t.Parts[0].Title != p[1] || !t.Parts[0].Lead.StartsWith("I took this as \u201C")) bad.Add(p[0] + " -> " + (t.Parts.Count > 0 ? t.Parts[0].Title : "?"));
+                }
+                var u = ask("how do i undo a clen");
+                if (u.Parts.Count != 1 || !u.Parts[0].Clarify || u.Choices.Count < 2 || u.Choices.Count > 3) bad.Add("undo a clen: no choices");
+                var h = ask("איזו תקייה גדלה הכי מהר");
+                if (h.Parts.Count != 1 || !h.Parts[0].Live || h.Parts[0].Title != "מה גדל לאחרונה") bad.Add("Hebrew typo not read");
+                var h2 = ask("מה תופס לי את המקום במחשב");
+                if (h2.Parts.Count != 1 || !h2.Parts[0].Live) bad.Add("Hebrew: other words not read");
+                foreach (var q in new[] { "whats the weather tomorow", "tell me a jok", "recomend me a movie", "what time is it", "how old are you", "what is love", "how do i cook pasta", "book a flight to paris", "ספר לי בדיחה" })
+                {
+                    var t = ask(q);
+                    if (t.Parts.Count != 1 || !t.Parts[0].OffTopic) bad.Add(q + " -> not off topic");
+                }
+                // fast, whatever is typed
+                var sw = System.Diagnostics.Stopwatch.StartNew(); var rnd = new Random(7);
+                for (int i = 0; i < 40; i++) { var sb = new StringBuilder(); int len = rnd.Next(1, HelpKb.MaxQuestion + 50); for (int j = 0; j < len; j++) sb.Append("abcdefghij klmnop qrstuvwxyz אבגדהו?"[rnd.Next(36)]); ask(sb.ToString()); }
+                if (sw.ElapsedMilliseconds > 8000) bad.Add("40 random questions took " + sw.ElapsedMilliseconds + " ms");
+                return bad.Count == 0 ? null : string.Join("; ", bad.Take(6));
             });
 
             Run(check, "Top bar: a Potionseller button with a potion flask sits next to Policy manager; one click opens the chat and the open page stays; it isn't a page for Ctrl+Tab or Ctrl+1..9; a screen reader hears a button", () =>
