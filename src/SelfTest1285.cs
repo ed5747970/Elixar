@@ -48,6 +48,117 @@ namespace CDriveCleaner
         public static void All(string root, Action<bool, string> check)
         {
             if (HelpLearn.OverrideFile == null) { HelpLearn.OverrideFile = Path.Combine(Path.GetTempPath(), "elixar-selftest-learned-" + Guid.NewGuid().ToString("N") + ".txt"); HelpLearn.ResetForTest(); }
+#if BUSINESS
+            Run(check, "Cure Server, read only: the CSV export keeps its first ten columns and adds Status, Free %, Days since report and Restart pending at the end; the console shows a Restart pending count and Under 20% free / Restart pending filters, with every PC's text still put in as text", () =>
+            {
+                string dir = Path.Combine(Path.GetTempPath(), "elixar-cure-csv-" + Guid.NewGuid().ToString("N"));
+                try
+                {
+                    var srv = new CureServer { Https = false, DataDir = dir, TokenHash = CureServer.HashToken("t") };
+                    var en = srv.Enroll(Encoding.UTF8.GetBytes("{\"token\":\"t\",\"computer\":\"PC-LOW\"}"), "10.0.0.5");
+                    if (en.Status != 200) return "enroll " + en.Status;
+                    var got = CureProtocol.Json().Deserialize<Dictionary<string, string>>(en.Body);
+                    string devId = got["id"]; byte[] devKey = Convert.FromBase64String(got["key"]);
+                    var rep = new CureReport { Computer = "PC-LOW", Total = 100L << 30, Free = 15L << 30, PendingReboot = true, Elixar = "1.2.89", DiskLevel = "Healthy" };
+                    byte[] body = Encoding.UTF8.GetBytes(CureProtocol.Json().Serialize(rep));
+                    string t = CureProtocol.UnixNow(), n = CureProtocol.Nonce();
+                    var ans = srv.Report(body, devId, t, n, CureProtocol.Sign(devKey, t, n, body), "10.0.0.5");
+                    if (ans.Status != 200) return "report " + ans.Status;
+                    var p = srv.Pcs().Single();
+                    if ((int)p["freePct"] != 15 || !(bool)p["restart"] || (int)p["days"] != 0) return "pcs: " + p["freePct"] + " " + p["restart"] + " " + p["days"];
+                    var lines = srv.Csv().Split(new[] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries);
+                    if (!lines[0].StartsWith("PC,State,Free bytes,Total bytes,Safe to clean bytes,Disk,Last clean,App updates,Elixar,Last report,")) return "the first ten columns changed";
+                    if (!lines[0].EndsWith(",Status,Free %,Days since report,Restart pending")) return "header " + lines[0];
+                    if (!lines[1].EndsWith(",\"OK\",\"15\",\"0\",\"Yes\"")) return "row " + lines[1];
+                    if (CureServer.StateWords("full") != "Almost full" || CureServer.StateWords("off") != "Not seen 7+ days" || CureServer.StateWords("?") != "OK") return "state words";
+                    // the console: new filters and count, and still nothing a PC sent is put in as HTML
+                    string js;
+                    using (var st = typeof(CureServer).Assembly.GetManifestResourceStream("Elixar.cure.console.js")) js = st == null ? "" : new StreamReader(st).ReadToEnd();
+                    if (!js.Contains("\"Under 20% free\"") || !js.Contains("\"Restart pending\"") || !js.Contains("p.freePct < 20")) return "console filters";
+                    if (js.Contains("innerHTML") || js.Contains("outerHTML") || js.Contains("insertAdjacentHTML") || js.Contains("eval(")) return "console puts text in as HTML";
+                    return null;
+                }
+                finally { try { Directory.Delete(dir, true); } catch { } }
+            });
+#endif
+
+            Run(check, "Check & fix is one health summary: PC health's findings are listed with the fixes, grouped Needs attention now / Recommended / Your decision / For your information, each with why it matters and what a click does; findings are never ticked or done by Fix (their buttons only open a tool or a page); rows Check & fix covers aren't repeated; an ignored finding stays out; Hebrew too", () =>
+            {
+                const long MB = 1L << 20;
+                var cleaned = new List<string>();
+                Func<string, Tier, long, CleanItem> item = (n, t, b) => new CleanItem { Name = n, Tier = t, DefaultOn = true, Measure = () => b, Clean = log => cleaned.Add(n), Procs = new string[0] };
+                CheckFix.CleansOverride = () => new List<CleanItem> { item("Temp files", Tier.Safe, 300 * MB), item("Recycle Bin", Tier.Review, 500 * MB) };
+                CheckFix.StartupOverride = () => new List<StartupEntry> { new StartupEntry { Name = "Steam", File = @"C:\Program Files (x86)\Steam\steam.exe", Enabled = true } };
+                CheckFix.ImpactOverride = () => new StartupImpactData();
+                CheckFix.UpdatesOverride = () => new List<AppUpdate> { new AppUpdate { Name = "7-Zip", Id = "7zip.7zip", Version = "23.01", Available = "24.08", Source = "winget" } };
+                CheckFix.DiskOverride = () => "Healthy"; CheckFix.RestartOverride = () => false;
+                CheckFix.SetStartupOverride = n => true; CheckFix.RestorePointOverride = () => "Restore point created.";
+                var keepWinget = WinGet.RunOverride; WinGet.RunOverride = args => "Successfully installed";
+                bool wasHe = Lang.Hebrew;
+                try
+                {
+                    Func<ICollection<string>, HealthReport> health = ign => Health.Evaluate(SelfTest1262.Troubled(), DateTime.Now, ign);
+                    var all = health(new HashSet<string>());
+                    var r = CheckFix.Scan(null, () => all);
+                    if (r.Health != all) return "no health report";
+                    // the most urgent first, and every group in its place
+                    for (int i = 1; i < r.Items.Count; i++) if (r.Items[i].Group < r.Items[i - 1].Group) return "not in order at " + r.Items[i].Title;
+                    var finds = r.Items.Where(i => i.Kind == FixKind.Finding).ToList();
+                    int expect = all.Items.Count(f => !f.Ignored && f.Level != HLevel.Ok && f.Act != HAct.UpdateApps && f.Act != HAct.Startup && f.Act != HAct.CheckFix && f.Act != HAct.Restart);
+                    if (finds.Count == 0 || finds.Count != expect) return "findings " + finds.Count + " of " + expect;
+                    if (finds.Any(f => f.Group != (f.Finding.Level == HLevel.Bad ? FixGroup.Now : f.Finding.Level == HLevel.Warn ? FixGroup.Recommended : FixGroup.Info))) return "a finding in the wrong group";
+                    if (r.In(FixGroup.Now) == 0 || r.In(FixGroup.Recommended) == 0 || r.In(FixGroup.Decide) != 1 || r.In(FixGroup.Info) == 0) return "groups " + r.In(FixGroup.Now) + "/" + r.In(FixGroup.Recommended) + "/" + r.In(FixGroup.Decide) + "/" + r.In(FixGroup.Info);
+                    if (r.Items.Where(i => i.Kind != FixKind.Info || i.Group != FixGroup.Info).Any(i => i.Why.Length == 0 || i.Does.Length == 0)) return "a row without why / what it does: " + r.Items.First(i => i.Why.Length == 0 || i.Does.Length == 0).Title;
+                    if (finds.Any(f => !f.Locked || f.On)) return "a finding can be ticked";
+                    var bit = finds.FirstOrDefault(f => f.Finding.Key == "bitlocker");
+                    if (bit != null && !bit.Why.Contains("lost or stolen")) return "BitLocker's why: " + bit.Why;
+                    var pw = finds.FirstOrDefault(f => CheckFix.ChangesThings.Contains(f.Finding.Act));
+                    if (pw != null && !pw.Does.Contains("asks before it changes anything")) return "a changing button doesn't go through PC health: " + pw.Does;
+                    var fw = finds.FirstOrDefault(f => CheckFix.WindowsPages.Contains(f.Finding.Act));
+                    if (fw != null && !fw.Does.StartsWith("Opens Windows' own page")) return "a Windows page: " + fw.Does;
+                    if (r.Items.Any(i => i.Title == "Windows looks healthy")) return "says 'Windows looks healthy' beside findings";
+                    // Fix does only what's ticked: the clean, the startup app, the update - never a finding, never the Recycle Bin
+                    var res = CheckFix.Fix(r.Items, null);
+                    if (string.Join(",", cleaned) != "Temp files" || res.StartupOff != 1 || res.Updated != 1) return "fix did " + string.Join(",", cleaned) + " " + res.StartupOff + " " + res.Updated;
+                    // an ignored finding stays out
+                    var canIgnore = finds.FirstOrDefault(f => f.Finding.CanIgnore);
+                    if (canIgnore == null) return "no finding that can be ignored in the sample";
+                    string ignoredKey = canIgnore.Finding.Key;
+                    var r2 = CheckFix.Scan(null, () => health(new HashSet<string> { ignoredKey }));
+                    if (r2.Items.Any(i => i.Kind == FixKind.Finding && i.Finding.Key == ignoredKey)) return "ignored finding shown";
+                    // without PC health it's the Check & fix it was
+                    if (CheckFix.Scan(null).Items.Any(i => i.Kind == FixKind.Finding)) return "findings without asking";
+                    // a broken health read doesn't break the check
+                    var r3 = CheckFix.Scan(null, () => { throw new Exception("boom"); });
+                    if (r3.Health != null || r3.Items.Count == 0) return "health error";
+                    // the window: the groups with their counts, a button per finding with one, raising OpenFinding
+                    using (var cf = new CheckFixForm(true, sc => sc))
+                    {
+                        HFind opened = null; cf.OpenFinding += f => opened = f;
+                        cf.Show(); Application.DoEvents();   // a button clicks only once it's on the screen
+                        cf.ShowReport(r); Application.DoEvents();
+                        string want = string.Join(" ", new[] { FixGroup.Now, FixGroup.Recommended, FixGroup.Decide, FixGroup.Info }.Where(g => r.In(g) > 0).Select(g => g + ":" + r.In(g)));
+                        if (string.Join(" ", cf.SectionsForTest) != want) return "sections " + string.Join(" ", cf.SectionsForTest) + " (want " + want + ")";
+                        int withButton = finds.Count(f => f.Finding.Button.Length > 0 && f.Finding.Act != HAct.None);
+                        if (cf.FindingButtons.Count != withButton || withButton == 0) return "buttons " + cf.FindingButtons.Count + " of " + withButton;
+                        cf.FindingButtons[0].PerformClick();
+                        if (opened == null || opened != cf.FindingButtons[0].Tag) return "button didn't ask to open";
+                    }
+                    // Hebrew
+                    Lang.Hebrew = true;
+                    var rh = CheckFix.Scan(null, () => all);
+                    if (!rh.Items.First(i => i.Kind == FixKind.Clean).Why.StartsWith("קבצים זמניים") || !rh.Items.First(i => i.Kind == FixKind.Finding).Does.Any(ch => ch >= 0x5D0 && ch <= 0x5EA)) return "Hebrew";
+                    Lang.Hebrew = wasHe;
+                    return null;
+                }
+                finally
+                {
+                    Lang.Hebrew = wasHe;
+                    CheckFix.CleansOverride = null; CheckFix.StartupOverride = null; CheckFix.ImpactOverride = null; CheckFix.UpdatesOverride = null; CheckFix.DiskOverride = null;
+                    CheckFix.RestartOverride = null; CheckFix.SetStartupOverride = null; CheckFix.RestorePointOverride = null; WinGet.RunOverride = keepWinget;
+                }
+            });
+
             Run(check, "Potionseller: written answers fit the question (66 of 69 at least, English and Hebrew), and every question that isn't about Elixar is refused", () =>
             {
                 int right = 0; var wrong = new List<string>();

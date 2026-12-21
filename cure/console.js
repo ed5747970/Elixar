@@ -29,6 +29,7 @@
     var seen = all.filter(function (p) { return p.state !== "off"; }).length;
     var full = all.filter(function (p) { return p.state === "full"; }).length, disk = all.filter(function (p) { return p.state === "disk" || p.state === "worn"; }).length;
     var old = all.filter(function (p) { return p.state === "old"; }).length;
+    var low = all.filter(function (p) { return p.state !== "off" && p.freePct >= 0 && p.freePct < 20; }).length, restart = all.filter(function (p) { return p.state !== "off" && p.restart === true; }).length;
     var clean = all.reduce(function (a, p) { return a + Math.max(0, p.clean); }, 0), saved = all.reduce(function (a, p) { return a + Math.max(0, p.saved); }, 0), month = all.reduce(function (a, p) { return a + Math.max(0, p.month); }, 0);
     kpi(k, "PCs reporting", seen + " / " + all.length, (all.length - seen) + " not seen for 7+ days");
     kpi(k, "C: almost full", full, "under 10% free", full ? "bad" : "good");
@@ -36,9 +37,10 @@
     kpi(k, "Can be cleaned", gb(clean), "Safe items, all PCs");
     kpi(k, "Freed so far", gb(saved), gb(month) + " this month", "good");
     kpi(k, "Old Elixar", old, "older than the newest PC", old ? "warn" : "");
+    kpi(k, "Restart pending", restart, "updates wait for a restart", restart ? "warn" : "");
 
     var f = $("filters"); clear(f);
-    [["all", "All", all.length], ["need", "Needs attention", all.filter(function (p) { return p.state !== "ok"; }).length], ["full", "Almost full", full], ["disk", "Disk", disk], ["off", "Not seen", all.length - seen]].forEach(function (x) {
+    [["all", "All", all.length], ["need", "Needs attention", all.filter(function (p) { return p.state !== "ok"; }).length], ["full", "Almost full", full], ["disk", "Disk", disk], ["low", "Under 20% free", low], ["restart", "Restart pending", restart], ["off", "Not seen", all.length - seen]].forEach(function (x) {
       var c = el("span", "f" + (filter === x[0] ? " on" : ""), x[1] + " " + x[2]); c.addEventListener("click", function () { filter = x[0]; render(); }); f.appendChild(c);
     });
 
@@ -46,7 +48,8 @@
     var rows = all.filter(function (p) {
       if (q && p.pc.indexOf(q) < 0) return false;
       if (filter === "need") return p.state !== "ok"; if (filter === "full") return p.state === "full";
-      if (filter === "disk") return p.state === "disk" || p.state === "worn"; if (filter === "off") return p.state === "off"; return true;
+      if (filter === "disk") return p.state === "disk" || p.state === "worn"; if (filter === "off") return p.state === "off";
+      if (filter === "low") return p.state !== "off" && p.freePct >= 0 && p.freePct < 20; if (filter === "restart") return p.state !== "off" && p.restart === true; return true;
     }).sort(function (a, b) { return st(a.state)[2] - st(b.state)[2] || pct(a) - pct(b); });
     var tb = $("rows"); clear(tb);
     if (!rows.length) { var tr0 = el("tr"), td0 = el("td", "empty", all.length ? "No PC matches." : "No PC has reported yet. Install Cure Agent on the PCs (see the guide)."); td0.colSpan = 9; tr0.appendChild(td0); tb.appendChild(tr0); }
