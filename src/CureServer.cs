@@ -234,7 +234,10 @@ namespace CDriveCleaner
                     { "id", d.Id }, { "pc", d.Computer }, { "state", State(r, seen == default(DateTime) ? DateTime.MinValue : seen, newest) }, { "seen", d.LastSeen },
                     { "free", r != null ? r.Free : -1 }, { "total", r != null ? r.Total : -1 }, { "clean", r != null ? r.CleanSafe : -1 }, { "disk", r != null ? r.DiskLevel : "" },
                     { "lastClean", r != null ? r.LastClean : "" }, { "updates", r != null ? r.AppUpdates : -1 }, { "elixar", r != null ? r.Elixar : "" }, { "saved", r != null ? r.Saved : -1 },
-                    { "month", r != null ? r.SavedThisMonth : -1 }, { "twice", twice.Contains(d.Computer) }, { "enrolled", d.Enrolled }, { "ip", d.Ip } });
+                    { "month", r != null ? r.SavedThisMonth : -1 }, { "twice", twice.Contains(d.Computer) }, { "enrolled", d.Enrolled }, { "ip", d.Ip },
+                    // read-only extras from the same report (nothing new is collected): free %, a restart waiting, days since the last report
+                    { "freePct", r != null && r.Total > 0 && r.Free >= 0 ? (int)Math.Round(r.Free * 100.0 / r.Total) : -1 }, { "restart", r != null && r.PendingReboot },
+                    { "days", seen == default(DateTime) ? -1 : Math.Max(0, (int)(DateTime.Now - seen).TotalDays) } });
             }
             return list;
         }
@@ -271,15 +274,35 @@ namespace CDriveCleaner
 
         public string Csv()
         {
-            var sb = new StringBuilder("PC,State,Free bytes,Total bytes,Safe to clean bytes,Disk,Last clean,App updates,Elixar,Last report\r\n");
+            // the first ten columns stay as they always were (scripts may read them by position); newer ones are added at the end
+            var sb = new StringBuilder("PC,State,Free bytes,Total bytes,Safe to clean bytes,Disk,Last clean,App updates,Elixar,Last report,Status,Free %,Days since report,Restart pending\r\n");
             Func<object, string> c = v =>
             {
                 string s = Convert.ToString(v, CultureInfo.InvariantCulture) ?? "";
                 if (s.Length > 0 && "=+-@\t\r".IndexOf(s[0]) >= 0 && !(s[0] == '-' && s.Length > 1 && s.Skip(1).All(ch => ch >= '0' && ch <= '9'))) s = "'" + s;   // no formulas in Excel
                 return "\"" + s.Replace("\"", "\"\"") + "\"";
             };
-            foreach (var p in Pcs()) sb.Append(string.Join(",", new[] { "pc", "state", "free", "total", "clean", "disk", "lastClean", "updates", "elixar", "seen" }.Select(k => c(p[k])))).Append("\r\n");
+            foreach (var p in Pcs())
+            {
+                var cells = new[] { "pc", "state", "free", "total", "clean", "disk", "lastClean", "updates", "elixar", "seen" }.Select(k => c(p[k])).ToList();
+                cells.Add(c(StateWords((string)p["state"]))); cells.Add(c(p["freePct"])); cells.Add(c(p["days"])); cells.Add(c((bool)p["restart"] ? "Yes" : "No"));
+                sb.Append(string.Join(",", cells)).Append("\r\n");
+            }
             return sb.ToString();
+        }
+
+        // the state code in plain words, as the console shows it
+        public static string StateWords(string state)
+        {
+            switch (state)
+            {
+                case "disk": return "Disk failing";
+                case "full": return "Almost full";
+                case "worn": return "Disk worn";
+                case "old": return "Old Elixar";
+                case "off": return "Not seen 7+ days";
+                default: return "OK";
+            }
         }
 
         // ---------- HTTP ----------

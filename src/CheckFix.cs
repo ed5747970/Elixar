@@ -1,6 +1,9 @@
 // Dashboard > Check & fix: one button for the everyday care of a PC. It checks, then shows what it found; only the safe
 // fixes are ticked and nothing is done until you click Fix. Every fix is one Elixar already has (the weekly clean's Safe
 // items, the Startup switch, winget updates, the Recycle Bin), so each one is logged and can be undone the same way.
+// It's also the one summary of the PC's health: what PC health found (Defender, backups, crashes...) is listed with the
+// fixes, grouped by how urgent it is, each with what was found, why it matters and what a click does. Those findings
+// only open the tool or Windows page that deals with them; nothing about them is changed from here.
 
 using System;
 using System.Collections.Generic;
@@ -13,11 +16,16 @@ using System.Windows.Forms;
 
 namespace CDriveCleaner
 {
-    public enum FixKind { Clean, Startup, Updates, RecycleBin, Info }
+    public enum FixKind { Clean, Startup, Updates, RecycleBin, Info, Finding }
+    // how urgent: the groups the window shows, in this order
+    public enum FixGroup { Now, Recommended, Decide, Info }
 
     public class FixItem
     {
         public FixKind Kind; public string Title = "", Detail = "", Tag = "", Right = "";
+        public string Why = "", Does = "";        // why it matters / what ticking it (or its button) does, in plain words
+        public FixGroup Group = FixGroup.Recommended;
+        public HFind Finding;                     // Kind == Finding: what PC health found (its button opens a tool or a page)
         public long Bytes = -1; public bool On, Locked, Warning;
         public List<CleanItem> Cleans = new List<CleanItem>();
         public List<StartupEntry> Startups = new List<StartupEntry>();
@@ -29,6 +37,8 @@ namespace CDriveCleaner
         public List<FixItem> Items = new List<FixItem>();
         public long CanFree; public int SlowStartup = -1, Updates = -1; public string Disk = "", DiskLevel = "";
         public TimeSpan Took;
+        public HealthReport Health;               // PC health's report, when the window asked for it (null: not known)
+        public int In(FixGroup g) { return Items.Count(i => i.Group == g); }
     }
 
     public class FixResult { public long Freed; public int StartupOff, Updated, UpdateFailed; public string RestorePoint = ""; public List<string> Lines = new List<string>(); }
@@ -82,7 +92,12 @@ namespace CDriveCleaner
             catch { return false; }
         }
 
-        public static CheckReport Scan(Action<string> status)
+        static string H(string en, string he) { return Lang.Hebrew ? he : en; }
+
+        public static CheckReport Scan(Action<string> status) { return Scan(status, null); }
+
+        // health: PC health's report (the Dashboard's recent one, or a fresh quiet check), read on this thread; null: none
+        public static CheckReport Scan(Action<string> status, Func<HealthReport> health)
         {
             var started = DateTime.Now;
             var r = new CheckReport();
@@ -98,7 +113,9 @@ namespace CDriveCleaner
             {
                 var top = measured.OrderByDescending(i => i.Size).Take(3).Select(i => i.Name + " " + Fs.Fmt(i.Size));
                 r.Items.Add(new FixItem { Kind = FixKind.Clean, Title = "Clean the Safe items", Tag = "Safe", On = true, Bytes = safe, Right = Fs.Fmt(safe), Cleans = measured,
-                                          Detail = string.Join(", ", top) + (measured.Count > 3 ? " and " + (measured.Count - 3) + " more" : "") + ". Open apps are skipped, never closed." });
+                                          Detail = string.Join(", ", top) + (measured.Count > 3 ? " and " + (measured.Count - 3) + " more" : "") + ". Open apps are skipped, never closed.",
+                                          Why = H("Temporary files and caches that Windows and your apps make again when they need them: they only take space.", "קבצים זמניים ומטמונים ש-Windows והאפליקציות יוצרים מחדש כשצריך: הם רק תופסים מקום."),
+                                          Does = H("Deletes them (about " + Fs.Fmt(safe) + "). Each one is listed in Logs.", "מוחק אותם (בערך " + Fs.Fmt(safe) + "). כל אחד מהם רשום ביומן.") });
             }
             r.CanFree = safe;
 
@@ -117,7 +134,9 @@ namespace CDriveCleaner
                 r.Items.Add(new FixItem { Kind = FixKind.Startup, Tag = "Safe", On = true, Startups = optional,
                                           Title = "Turn off " + optional.Count + " startup program" + (optional.Count == 1 ? "" : "s") + " you can open yourself when you need " + (optional.Count == 1 ? "it" : "them"),
                                           Right = ms >= 1000 ? "about " + (ms / 1000) + " s faster start" : "",
-                                          Detail = string.Join(", ", optional.Select(OptionalName).Distinct()) + " - turn any back on in Tools > Startup." });
+                                          Detail = string.Join(", ", optional.Select(OptionalName).Distinct()) + " - turn any back on in Tools > Startup.",
+                                          Why = H("Each one makes Windows take longer to start and keeps running in the background.", "כל אחת מאריכה את עליית Windows וממשיכה לרוץ ברקע."),
+                                          Does = H("Stops them starting with Windows. They still work when you open them, and Tools > Startup turns any back on.", "מונע מהן לעלות עם Windows. הן עדיין עובדות כשפותחים אותן, וכלים > הפעלה מחזיר כל אחת.") });
             }
 
             // 3. app updates from winget / the Microsoft Store
@@ -130,7 +149,9 @@ namespace CDriveCleaner
             if (ups.Count > 0)
                 r.Items.Add(new FixItem { Kind = FixKind.Updates, Tag = "Safe", On = true, Updates = ups, Right = "",
                                           Title = "Update " + ups.Count + " app" + (ups.Count == 1 ? "" : "s"),
-                                          Detail = string.Join(", ", ups.Take(6).Select(u => u.Name)) + (ups.Count > 6 ? " and " + (ups.Count - 6) + " more" : "") + " (from winget / Microsoft Store). An app that is open may be closed to update." });
+                                          Detail = string.Join(", ", ups.Take(6).Select(u => u.Name)) + (ups.Count > 6 ? " and " + (ups.Count - 6) + " more" : "") + " (from winget / Microsoft Store). An app that is open may be closed to update.",
+                                          Why = H("Updates close security holes and fix bugs.", "עדכונים סוגרים פרצות אבטחה ומתקנים באגים."),
+                                          Does = H("Installs the new versions with Windows' own winget. A restore point is made first.", "מתקין את הגרסאות החדשות עם winget של Windows. קודם נוצרת נקודת שחזור.") });
 
             // 4. the Recycle Bin: your decision, never ticked
             var bin = (CleansOverride != null ? CleansOverride() : Catalog.Build()).FirstOrDefault(i => i.Name == "Recycle Bin");
@@ -139,7 +160,9 @@ namespace CDriveCleaner
                 long b = -1; try { b = bin.Measure(); } catch { }
                 if (b >= (100L << 20))
                     r.Items.Add(new FixItem { Kind = FixKind.RecycleBin, Tag = "Your decision", On = false, Bytes = b, Right = Fs.Fmt(b), Cleans = new List<CleanItem> { bin },
-                                              Title = "Empty the Recycle Bin", Detail = "Files you deleted. Look inside first if you're not sure." });
+                                              Title = "Empty the Recycle Bin", Detail = "Files you deleted. Look inside first if you're not sure.", Group = FixGroup.Decide,
+                                              Why = H("Files you deleted still take space until the bin is emptied.", "קבצים שמחקתם עדיין תופסים מקום עד שמרוקנים את הסל."),
+                                              Does = H("Empties the Recycle Bin for good: these files can't be put back afterwards.", "מרוקן את סל המיחזור לצמיתות: אי אפשר להחזיר את הקבצים האלה אחר כך.") });
             }
 
             // 5. how Windows and the disk are doing: information only
@@ -149,15 +172,106 @@ namespace CDriveCleaner
             r.DiskLevel = disk;
             r.Disk = disk == "Failing" ? "Failing" : disk == "Warning" ? "Worn" : disk == "Healthy" ? "Good" : "Unknown";
             bool restart = RestartPending();
+            string nothing = H("Nothing is changed from here.", "שום דבר לא משתנה מכאן.");
             if (disk == "Failing")
-                r.Items.Add(new FixItem { Kind = FixKind.Info, Locked = true, Warning = true, Tag = "Important", Title = "The disk is failing", Detail = "Back up your files now and replace the disk (Tools > Disk health)." });
+                r.Items.Add(new FixItem { Kind = FixKind.Info, Locked = true, Warning = true, Tag = "Important", Title = "The disk is failing", Detail = "Back up your files now and replace the disk (Tools > Disk health).", Group = FixGroup.Now,
+                                          Why = H("A failing disk can stop working any day, and your files with it.", "דיסק שכושל יכול להפסיק לעבוד בכל יום, ואיתו הקבצים שלכם."), Does = nothing });
             else if (disk == "Warning")
-                r.Items.Add(new FixItem { Kind = FixKind.Info, Locked = true, Warning = true, Tag = "Info", Title = "The disk is worn", Detail = "Keep a backup and plan to replace it (Tools > Disk health)." });
-            r.Items.Add(new FixItem { Kind = FixKind.Info, Locked = true, Tag = "Info",
+                r.Items.Add(new FixItem { Kind = FixKind.Info, Locked = true, Warning = true, Tag = "Info", Title = "The disk is worn", Detail = "Keep a backup and plan to replace it (Tools > Disk health).", Group = FixGroup.Recommended,
+                                          Why = H("Worn disks fail more often than new ones.", "דיסקים שחוקים כושלים יותר מחדשים."), Does = nothing });
+            r.Items.Add(new FixItem { Kind = FixKind.Info, Locked = true, Tag = "Info", Group = restart ? FixGroup.Recommended : FixGroup.Info,
                                       Title = restart ? "Windows is waiting for a restart" : "Windows looks healthy",
-                                      Detail = restart ? "Restart to finish updates; it also frees what they leave behind." : "No restart pending. If Windows misbehaves: Tools > Repair Windows." });
+                                      Detail = restart ? "Restart to finish updates; it also frees what they leave behind." : "No restart pending. If Windows misbehaves: Tools > Repair Windows.",
+                                      Why = restart ? H("Some updates aren't finished until Windows restarts.", "חלק מהעדכונים לא מסתיימים עד ש-Windows מופעל מחדש.") : "",
+                                      Does = restart ? H("Nothing is changed from here: restart when it suits you.", "שום דבר לא משתנה מכאן: הפעילו מחדש מתי שנוח לכם.") : "" });
+
+            // 6. what PC health found (security, stability, backups...), with the fixes above: one summary of the PC
+            if (health != null)
+            {
+                say(H("Reading PC health...", "קורא את בריאות המחשב..."));
+                HealthReport h = null;
+                try { h = health(); } catch { }
+                r.Health = h;
+                if (h != null)
+                {
+                    bool diskRow = disk == "Failing" || disk == "Warning";
+                    foreach (var f in h.Items)
+                    {
+                        if (f.Ignored || f.Level == HLevel.Ok) continue;
+                        if (Covered.Contains(f.Act) || f.Act == HAct.DiskHealth && diskRow) continue;   // a row above says it already
+                        r.Items.Add(FromFinding(f));
+                    }
+                    // "Windows looks healthy" only meant "no restart pending": with PC health's findings beside it, it says just that
+                    var calm = r.Items.FirstOrDefault(i => i.Kind == FixKind.Info && i.Title == "Windows looks healthy");
+                    if (calm != null && h.Items.Any(f => !f.Ignored && (f.Level == HLevel.Bad || f.Level == HLevel.Warn)))
+                        calm.Title = H("No restart is pending", "אין הפעלה מחדש שממתינה");
+                }
+            }
+            // the most urgent first; the order inside a group stays as found
+            var order = r.Items.Select((it, i) => new { it, i }).OrderBy(x => (int)x.it.Group).ThenBy(x => x.i).Select(x => x.it).ToList();
+            r.Items.Clear(); r.Items.AddRange(order);
             r.Took = DateTime.Now - started;
             return r;
+        }
+
+        // PC health findings that a row of Check & fix already covers (app updates, startup, the clean, the restart)
+        static readonly HashSet<HAct> Covered = new HashSet<HAct> { HAct.UpdateApps, HAct.Startup, HAct.CheckFix, HAct.Restart };
+        // findings whose button changes something itself: they go through PC health, which asks first
+        public static readonly HashSet<HAct> ChangesThings = new HashSet<HAct> { HAct.PowerBalanced, HAct.RestorePoint, HAct.UpdateApps };
+        // findings whose button opens a page of Windows' own settings
+        public static readonly HashSet<HAct> WindowsPages = new HashSet<HAct> { HAct.Defender, HAct.Firewall, HAct.Uac, HAct.BitLocker, HAct.Backup, HAct.Memory, HAct.Restart, HAct.SystemProtection, HAct.WindowsUpdate, HAct.RecallSettings };
+
+        public static string WhyArea(string area)
+        {
+            switch (area)
+            {
+                case "Security": return H("It keeps viruses and break-ins out.", "זה שומר מפני וירוסים ופריצות.");
+                case "Stability": return H("Crashes and errors can lose your work.", "קריסות ושגיאות יכולות לאבד את העבודה שלכם.");
+                case "Speed": return H("It makes the PC slower to start or to use.", "זה מאט את עליית המחשב או את העבודה בו.");
+                case "Space": return H("A nearly full C: slows Windows and stops updates from installing.", "כונן C: כמעט מלא מאט את Windows ומונע התקנת עדכונים.");
+                case "Drives": return H("A failing drive can lose your files.", "כונן שכושל יכול לאבד את הקבצים שלכם.");
+                case "Safety net": return H("It's how you get your files or Windows back after a problem.", "כך מחזירים את הקבצים או את Windows אחרי תקלה.");
+                case "Battery": return H("A worn battery runs out sooner and can shut the laptop down suddenly.", "סוללה שחוקה נגמרת מהר יותר ויכולה לכבות את המחשב פתאום.");
+            }
+            return "";
+        }
+
+        public static string DoesAct(HFind f)
+        {
+            if (f.Act == HAct.None || f.Button.Length == 0) return H("Nothing to click: it's for your information.", "אין על מה ללחוץ: זה לידיעתכם.");
+            if (ChangesThings.Contains(f.Act)) return H("Opens PC health, which asks before it changes anything.", "פותח את 'בריאות המחשב', שם שואלים לפני כל שינוי.");
+            if (WindowsPages.Contains(f.Act)) return H("Opens Windows' own page for it. Nothing changes until you change it there.", "פותח את הדף של Windows עצמו לזה. שום דבר לא משתנה עד שתשנו שם.");
+            return H("Opens the Elixar tool for it. Nothing changes until you choose there.", "פותח את הכלי של Elixar לזה. שום דבר לא משתנה עד שתבחרו שם.");
+        }
+
+        // why a finding matters, in its own words where the area's would be wrong ("BitLocker keeps viruses out" isn't true)
+        public static string WhyFinding(HFind f)
+        {
+            switch (f.Key)
+            {
+                case "bitlocker": return H("If the PC is lost or stolen, an unencrypted drive can be read by anyone.", "אם המחשב אובד או נגנב, כל אחד יכול לקרוא כונן לא מוצפן.");
+                case "secureboot": return H("It stops harmful code from loading before Windows starts.", "זה מונע מקוד מזיק להיטען לפני ש-Windows עולה.");
+                case "uac": return H("It asks you before a program changes Windows, so nothing does it behind your back.", "זה שואל אתכם לפני שתוכנה משנה את Windows, כך ששום דבר לא קורה מאחורי הגב.");
+                case "wu": case "winsupport": return H("Without updates, security holes stay open.", "בלי עדכונים, פרצות אבטחה נשארות פתוחות.");
+                case "power": return H("A power-saving plan while plugged in makes the PC slower than it needs to be.", "תוכנית חיסכון בחשמל כשהמחשב מחובר מאטה אותו בלי צורך.");
+                case "memory": return H("When memory is full, Windows uses the disk instead, and everything slows down.", "כשהזיכרון מלא, Windows משתמש בדיסק במקום, והכל מאט.");
+                case "restore": return H("A restore point takes Windows back to before a bad update or driver.", "נקודת שחזור מחזירה את Windows למצב שלפני עדכון או דרייבר בעייתי.");
+                case "backup": case "elixarbackup": return H("A backup is the only way back after a dead drive, theft or ransomware.", "גיבוי הוא הדרך היחידה לחזור אחרי כונן שמת, גניבה או כופרה.");
+                case "hosts": return H("Changed web addresses can send you to fake sites.", "כתובות אינטרנט ששונו יכולות לשלוח אתכם לאתרים מזויפים.");
+                case "recall": return H("Recall keeps snapshots of your screen, which take space and record what you do.", "Recall שומר צילומי מסך, שתופסים מקום ומתעדים מה אתם עושים.");
+            }
+            return WhyArea(f.Area);
+        }
+
+        static FixItem FromFinding(HFind f)
+        {
+            var g = f.Level == HLevel.Bad ? FixGroup.Now : f.Level == HLevel.Warn ? FixGroup.Recommended : FixGroup.Info;
+            return new FixItem
+            {
+                Kind = FixKind.Finding, Finding = f, Locked = true, Warning = f.Level == HLevel.Bad, Group = g,
+                Title = f.Title, Detail = f.Detail, Tag = f.Area, Right = "",
+                Why = WhyFinding(f), Does = DoesAct(f),
+            };
         }
 
         public static string RestorePoint()
@@ -229,6 +343,11 @@ namespace CDriveCleaner
         readonly Dictionary<string, Label> cardValue = new Dictionary<string, Label>();
         CheckReport report; readonly List<CheckBox> boxes = new List<CheckBox>();
         public event Action Scanned, Fixed;
+        public event Action<HFind> OpenFinding;   // a PC health finding's button: the main window opens its tool or page
+        public Func<HealthReport> Health;          // where PC health's report comes from (null: Check & fix alone)
+        public List<string> SectionsForTest = new List<string>();
+        public List<Button> FindingButtons = new List<Button>();
+        static string H(string en, string he) { return Lang.Hebrew ? he : en; }
         public CheckReport Report { get { return report; } }
         public FixResult LastFix;
         public int RowCount { get { return report == null ? 0 : report.Items.Count; } }
@@ -239,17 +358,17 @@ namespace CDriveCleaner
             S = scale;
             Text = Lang.T("Check & fix"); Font = new Font("Segoe UI", 9.5f); StartPosition = FormStartPosition.CenterParent;
             MinimizeBox = false; MaximizeBox = false; ShowIcon = false; ShowInTaskbar = false;
-            ClientSize = new Size(S(720), S(600)); MinimumSize = new Size(S(560), S(420)); BackColor = Color.White; WindowFit.Watch(this);
+            ClientSize = new Size(S(780), S(660)); MinimumSize = new Size(S(600), S(440)); BackColor = Color.White; WindowFit.Watch(this);
             var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Padding = new Padding(S(18), S(14), S(18), S(14)) };
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize)); root.RowStyles.Add(new RowStyle(SizeType.AutoSize)); root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); root.RowStyles.Add(new RowStyle(SizeType.AutoSize)); root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             head = new Label { AutoSize = true, Font = new Font("Segoe UI Semibold", 15f), Text = Lang.T("Checking this PC..."), Margin = new Padding(0, 0, 0, S(2)) };
             sub = new Label { AutoSize = true, ForeColor = Color.DimGray, MaximumSize = new Size(S(680), 0), Text = Lang.T("Nothing is changed while Elixar checks."), Margin = new Padding(S(1), 0, 0, S(10)) };
-            cards = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 4, RowCount = 1, Margin = new Padding(0, 0, 0, S(10)) };
-            foreach (var k in new[] { "Can be freed", "Slows startup", "App updates", "Disk health" })
+            cards = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 5, RowCount = 1, Margin = new Padding(0, 0, 0, S(10)) };
+            foreach (var k in new[] { "PC health", "Can be freed", "Slows startup", "App updates", "Disk health" })
             {
-                cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
+                cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20));
                 var p = new Panel { Dock = DockStyle.Fill, Height = S(62), Margin = new Padding(0, 0, S(8), 0), BorderStyle = BorderStyle.FixedSingle };
                 var v = new Label { AutoSize = true, Font = new Font("Segoe UI Semibold", 15f), Text = "...", Location = new Point(S(8), S(24)) };
                 // a long caption (another language, a narrow window) ends in "..." instead of running past the tile
@@ -280,7 +399,8 @@ namespace CDriveCleaner
 
         public void StartScan()
         {
-            Task.Factory.StartNew(() => CheckFix.Scan(s => UI(() => sub.Text = Lang.T(s))), TaskCreationOptions.LongRunning).ContinueWith(t => UI(() =>
+            var health = Health;
+            Task.Factory.StartNew(() => CheckFix.Scan(s => UI(() => sub.Text = Lang.T(s)), health), TaskCreationOptions.LongRunning).ContinueWith(t => UI(() =>
             {
                 if (t.IsFaulted) { head.Text = Lang.T("Couldn't finish the check"); sub.Text = t.Exception.GetBaseException().Message; return; }
                 ShowReport(t.Result);
@@ -294,29 +414,63 @@ namespace CDriveCleaner
             int secs = Math.Max(1, (int)r.Took.TotalSeconds);
             sub.Text = Lang.T("Checked in " + secs + (secs == 1 ? " second" : " seconds") + ". Only the safe fixes are ticked; nothing is done until you click Fix.");
             Action<string, string, Color> card = (k, v, c) => { cardValue[k].Text = Lang.T(v); cardValue[k].ForeColor = c; };
-            Color green = Color.FromArgb(46, 125, 50), orange = Color.FromArgb(180, 95, 6), red = Color.FromArgb(198, 40, 40);
+            Color green = Color.FromArgb(46, 125, 50), orange = Color.FromArgb(180, 95, 6), red = Color.FromArgb(198, 40, 40), violet = Color.FromArgb(91, 76, 196);
+            int score = r.Health == null ? -1 : r.Health.Total;
+            card("PC health", score < 0 ? "-" : score + "/100", score < 0 ? Color.DimGray : score >= 85 ? green : score >= 65 ? orange : red);
             card("Can be freed", Fs.Fmt(r.CanFree), r.CanFree > 0 ? green : Color.DimGray);
-            card("Slows startup", r.SlowStartup < 0 ? "?" : r.SlowStartup + (r.SlowStartup == 1 ? " app" : " apps"), r.SlowStartup > 0 ? orange : green);
+            card("Slows startup", r.SlowStartup < 0 ? "?" : r.SlowStartup + (r.SlowStartup == 1 ? H(" app", " אפליקציה") : H(" apps", " אפליקציות")), r.SlowStartup > 0 ? orange : green);
             card("App updates", r.Updates < 0 ? "?" : r.Updates.ToString(), r.Updates > 0 ? orange : green);
-            card("Disk health", r.Disk, r.Disk == "Failing" ? red : r.Disk == "Worn" ? orange : r.Disk == "Good" ? green : Color.DimGray);
-            rows.SuspendLayout(); rows.Controls.Clear(); rows.RowStyles.Clear(); boxes.Clear();
+            string diskWord = r.Disk == "Failing" ? H("Failing", "כושל") : r.Disk == "Worn" ? H("Worn", "שחוק") : r.Disk == "Good" ? H("Good", "תקין") : H("Unknown", "לא ידוע");
+            card("Disk health", diskWord, r.Disk == "Failing" ? red : r.Disk == "Worn" ? orange : r.Disk == "Good" ? green : Color.DimGray);
+            rows.SuspendLayout(); rows.Controls.Clear(); rows.RowStyles.Clear(); boxes.Clear(); SectionsForTest.Clear(); FindingButtons.Clear();
             int row = 0;
-            foreach (var it in r.Items)
+            // one group after the other, the most urgent first; a group with nothing in it isn't shown
+            var groups = new[] {
+                Tuple.Create(FixGroup.Now, H("Needs attention now", "דורש טיפול עכשיו"), red, H("Deal with these first.", "כדאי לטפל באלה קודם.")),
+                Tuple.Create(FixGroup.Recommended, H("Recommended", "מומלץ"), orange, H("Worth doing: the safe fixes are ticked; the rest need you.", "כדאי לעשות: התיקונים הבטוחים מסומנים; השאר צריכים אתכם.")),
+                Tuple.Create(FixGroup.Decide, H("Your decision", "ההחלטה שלכם"), violet, H("Only you know if these can go: never ticked for you.", "רק אתם יודעים אם אפשר לוותר על אלה: לא מסומן בשבילכם.")),
+                Tuple.Create(FixGroup.Info, H("For your information", "לידיעתכם"), Color.DimGray, H("Nothing here needs doing; the buttons are optional.", "אין כאן משהו שחייבים לעשות; הכפתורים הם רשות.")) };
+            foreach (var g in groups)
             {
-                var cb = new CheckBox { AutoSize = true, Checked = it.On, Enabled = !it.Locked, Visible = !it.Locked, Tag = it, Margin = new Padding(S(2), S(10), 0, 0) };
-                cb.CheckedChanged += (o, e) => { ((FixItem)((CheckBox)o).Tag).On = ((CheckBox)o).Checked; UpdateFix(); };
-                boxes.Add(cb);
-                var tagColor = it.Warning ? red : it.Tag == "Safe" ? green : it.Tag == "Your decision" ? Color.FromArgb(91, 76, 196) : Color.DimGray;
-                var text = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(0, S(8), 0, S(4)) };
-                var titleRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
-                titleRow.Controls.Add(new Label { AutoSize = true, Text = Lang.T(it.Title), Font = new Font("Segoe UI Semibold", 9.5f), ForeColor = it.Warning ? red : Color.FromArgb(24, 32, 43), Margin = new Padding(0) });
-                titleRow.Controls.Add(new Label { AutoSize = true, Text = Lang.T(it.Tag), Font = new Font("Segoe UI", 8f), ForeColor = tagColor, Margin = new Padding(S(8), S(2), 0, 0) });
-                text.Controls.Add(titleRow);
-                text.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(S(480), 0), Text = Lang.T(it.Detail), ForeColor = Color.DimGray, Margin = new Padding(0, S(1), 0, 0) });
-                var right = new Label { AutoSize = true, Text = Lang.T(it.Right), ForeColor = Color.DimGray, Margin = new Padding(S(8), S(10), 0, 0) };
+                var inGroup = r.Items.Where(i => i.Group == g.Item1).ToList();
+                if (inGroup.Count == 0) continue;
+                var headRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, row == 0 ? S(2) : S(14), 0, S(2)) };
+                headRow.Controls.Add(new Label { AutoSize = true, Text = g.Item2 + " (" + inGroup.Count + ")", Font = new Font("Segoe UI Semibold", 10.5f), ForeColor = g.Item3, Margin = new Padding(0), UseMnemonic = false });
+                headRow.Controls.Add(new Label { AutoSize = true, Text = g.Item4, ForeColor = Color.DimGray, Margin = new Padding(S(10), S(3), 0, 0), UseMnemonic = false });
                 rows.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-                rows.Controls.Add(cb, 0, row); rows.Controls.Add(text, 1, row); rows.Controls.Add(right, 2, row);
+                rows.Controls.Add(headRow, 0, row); rows.SetColumnSpan(headRow, 3);
+                SectionsForTest.Add(g.Item1 + ":" + inGroup.Count);
                 row++;
+                foreach (var it in inGroup)
+                {
+                    var cb = new CheckBox { AutoSize = true, Checked = it.On, Enabled = !it.Locked, Visible = !it.Locked, Tag = it, Margin = new Padding(S(2), S(10), 0, 0) };
+                    cb.CheckedChanged += (o, e) => { ((FixItem)((CheckBox)o).Tag).On = ((CheckBox)o).Checked; UpdateFix(); };
+                    boxes.Add(cb);
+                    bool action = !it.Locked || it.Kind == FixKind.Finding && it.Finding != null && it.Finding.Button.Length > 0 && it.Finding.Act != HAct.None;
+                    string tag = it.Kind == FixKind.Finding ? (!action ? H("Info", "מידע") : it.Group == FixGroup.Info ? H("Optional", "רשות") : H("Needs you", "צריך אתכם")) + " · " + Lang.T(it.Tag) : Lang.T(it.Tag);
+                    var tagColor = it.Warning ? red : it.Tag == "Safe" ? green : it.Tag == "Your decision" ? violet : action && it.Group != FixGroup.Info ? orange : Color.DimGray;
+                    var text = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, Margin = new Padding(0, S(8), 0, S(4)) };
+                    var titleRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+                    titleRow.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(S(440), 0), Text = Lang.T(it.Title), Font = new Font("Segoe UI Semibold", 9.5f), ForeColor = it.Warning ? red : Color.FromArgb(24, 32, 43), Margin = new Padding(0), UseMnemonic = false });
+                    titleRow.Controls.Add(new Label { AutoSize = true, Text = tag, Font = new Font("Segoe UI", 8f), ForeColor = tagColor, Margin = new Padding(S(8), S(2), 0, 0), UseMnemonic = false });
+                    text.Controls.Add(titleRow);
+                    text.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(S(520), 0), Text = Lang.T(it.Detail), ForeColor = Color.DimGray, Margin = new Padding(0, S(1), 0, 0), UseMnemonic = false });
+                    // why it matters, and what a click does: the two things a person needs before saying yes
+                    if (it.Why.Length > 0) text.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(S(520), 0), Text = H("Why it matters: ", "למה זה חשוב: ") + it.Why, ForeColor = Color.FromArgb(60, 64, 72), Margin = new Padding(0, S(2), 0, 0), UseMnemonic = false });
+                    if (it.Does.Length > 0) text.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(S(520), 0), Text = (it.Locked && it.Kind != FixKind.Finding ? "" : H("What it does: ", "מה זה עושה: ")) + it.Does, ForeColor = Color.FromArgb(60, 64, 72), Margin = new Padding(0, S(1), 0, 0), UseMnemonic = false });
+                    Control right;
+                    if (it.Kind == FixKind.Finding && it.Finding != null && it.Finding.Button.Length > 0 && it.Finding.Act != HAct.None)
+                    {
+                        var b = new Button { Text = Lang.T(it.Finding.Button), AutoSize = true, Tag = it.Finding, UseMnemonic = false, Margin = new Padding(S(8), S(8), 0, 0) };
+                        b.Click += (o, e) => { var f = (HFind)((Button)o).Tag; if (OpenFinding != null) OpenFinding(f); };
+                        FindingButtons.Add(b);
+                        right = b;
+                    }
+                    else right = new Label { AutoSize = true, Text = Lang.T(it.Right), ForeColor = Color.DimGray, Margin = new Padding(S(8), S(10), 0, 0) };
+                    rows.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                    rows.Controls.Add(cb, 0, row); rows.Controls.Add(text, 1, row); rows.Controls.Add(right, 2, row);
+                    row++;
+                }
             }
             rows.RowCount = row + 1; rows.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             rows.ResumeLayout();
@@ -367,9 +521,27 @@ namespace CDriveCleaner
             {
                 LastCheckFix = f;
                 f.Fixed += () => RefreshCurrentDrive();
+                // one summary: PC health's findings too (the Dashboard's recent check, else a quiet one; it only reads)
+                var recent = healthNow != null && healthNow.Facts != null && (DateTime.Now - healthAt).TotalMinutes < 30 ? healthNow : null;
+                f.Health = () => recent ?? (Win.IsWindows && !LinuxUi ? Health.CheckQuiet() : null);
+                f.Scanned += () => { var h = f.Report == null ? null : f.Report.Health; if (h != null && h != recent && h.Facts != null) ShowHealthReport(h); };
+                f.OpenFinding += finding => CheckFixOpen(f, finding);
                 if (testMode) return;
                 f.ShowDialog(this);
             }
+        }
+
+        // a PC health finding's button in Check & fix: a Windows settings page opens beside it; Elixar's own tool opens after
+        // Check & fix closes; a button that changes something goes through PC health, which asks first
+        public HAct LastCheckFixOpened = HAct.None;   // self-test
+        void CheckFixOpen(CheckFixForm f, HFind finding)
+        {
+            LastCheckFixOpened = finding.Act;
+            if (testMode) return;
+            if (CheckFix.WindowsPages.Contains(finding.Act)) { string e = Health.Open(finding.Act); if (e != null) Lang.Box(f, "Couldn't open it: " + e, "Elixar", MessageBoxButtons.OK, MessageBoxIcon.Information); return; }
+            f.Close();
+            if (CheckFix.ChangesThings.Contains(finding.Act)) BeginInvoke((Action)OpenHealth);
+            else BeginInvoke((Action)(() => HealthGo(finding.Act)));
         }
     }
 }
