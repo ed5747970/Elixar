@@ -62,8 +62,15 @@ On any Windows 10/11 PC: `powershell -ExecutionPolicy Bypass -File build.ps1 -Se
 
 1. On your PC: `powershell -ExecutionPolicy Bypass -File tools\new-signing-key.ps1`
 2. Commit `update-key.pub.xml`.
-3. GitHub > Settings > Secrets and variables > Actions > New secret `ELIXAR_SIGNING_KEY` = the private key file
-   from your Desktop. Keep a backup somewhere safe and delete the Desktop copy.
+3. GitHub > Settings > Environments > `release` (make it if it isn't there):
+   - **Deployment branches and tags** > Selected: `main` and `v*`.
+   - **Required reviewers**: yourself, so every release waits for your approval.
+   - **Environment secrets** > `ELIXAR_SIGNING_KEY` = the private key file from your Desktop. Keep a backup somewhere safe
+     and delete the Desktop copy.
+
+   Don't keep it under Settings > Secrets and variables > Actions as a *repository* secret: any workflow on any branch can
+   read those, which is how stolen accounts were used to take signing keys in December 2026. If it's there now, add it to
+   the environment first, then delete the repository one. The code-signing secrets below belong there too.
 
 Elixar installs an update only when its manifest is signed with that key and every file matches its SHA-256.
 

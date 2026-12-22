@@ -3,6 +3,7 @@
 
 using System;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.IO;
 using System.Collections.Generic;
 using System.Linq;
@@ -82,6 +83,66 @@ namespace CDriveCleaner
             });
 #endif
 
+            Run(check, "Potionseller: a pasted path gets Windows' answer only where Windows' folder really is (C:\\Windows\\Temp, a user's AppData Temp, C:\\Windows.old...); a folder of your own called temp, Windows.old or DriverStore is never called safe to clean; 200 long Hebrew wordings are still there after a restart", () =>
+            {
+                Catalog.WindowsOnLinux = true; HelpWin.ResetForTest();
+                foreach (var id in HelpWin.PlaceIds) if (!HelpWin.Things.Any(t => t.Id == id)) return "no answer called " + id;
+                var keepR = HelpPath.ResolveOverride; var keepK = HelpPath.DriveKindOverride; var keepF = HelpLearn.OverrideFile;
+                string lf = Path.Combine(Path.GetTempPath(), "elixar-learn-" + Guid.NewGuid().ToString("N") + ".txt");
+                try
+                {
+                    HelpPath.ResolveOverride = p => null; HelpPath.DriveKindOverride = p => "fixed";
+                    foreach (var own in new[] { @"D:\Work\temp", @"C:\Users\Me\Documents\Temp", @"C:\Users\Me\Documents\Photos temp folder", @"D:\Backup\Windows.old", @"C:\Users\Me\Desktop\Windows.old", @"E:\Drivers\DriverStore",
+                                                @"C:\Users\Me\Documents\WinSxS notes", @"D:\Windows backup\WinSxS", @"C:\Users\Me\Documents\hiberfil.sys", @"C:\ProgramData\MyApp\temp", @"D:\MyMusic\Downloads" })
+                        foreach (bool he in new[] { false, true })
+                        {
+                            var r = HelpPath.Explain(own, he, RichFacts());
+                            if (HelpWin.AtPath(own) != null || Regex.IsMatch(r.Text, "[Ss]afe to clean|cleans what's safe|בטוח לנקות|Windows' own tool")) return own + " -> " + r.Text.Split('\n')[0];
+                        }
+                    foreach (var w in new[] { @"C:\Windows\Temp|temp", @"C:\Users\Me\AppData\Local\Temp|temp", @"c:\users\me\appdata\local\temp\x\y|temp", @"C:\Windows.old|windowsold", @"D:\Windows.old\Users|windowsold", @"C:\$Recycle.Bin|recyclebin-folder",
+                                              @"C:\hiberfil.sys|hiberfil", @"C:\Windows\WinSxS|winsxs", @"C:\Windows\System32\DriverStore\FileRepository|driverstore", @"C:\Windows\System32|system32", @"C:\Windows|system32", @"C:\WindowsApps|",
+                                              @"C:\ProgramData\Package Cache|packagecache", @"C:\Program Files (x86)\Steam|programfiles", @"C:\Users\Me\Downloads\a|downloads", @"C:\Users\Me\OneDrive - Work\Temp|onedrive", @"D:\Photos\Thumbs.db|thumbs" })
+                    {
+                        var q = w.Split('|'); var t = HelpWin.AtPath(q[0]); string got = t == null ? "" : t.Id;
+                        if (got != q[1]) return q[0] + " -> " + got + " (want " + q[1] + ")";
+                    }
+                    if (HelpPath.Explain(@"C:\Windows.old", false, RichFacts()).Text.Split('\n')[0].Length < 60) return "Windows.old has no explanation";
+                    // the learned wordings, at their longest
+                    HelpLearn.OverrideFile = lf; HelpLearn.ResetForTest();
+                    for (int i = 0; i < HelpLearn.Max; i++) HelpLearn.Remember(i + " " + new string('\u05D0', HelpLearn.MaxKey), "What should I do?");
+                    if (HelpLearn.Count != HelpLearn.Max) return "remembered " + HelpLearn.Count;
+                    HelpLearn.ResetForTest();
+                    if (HelpLearn.Count != HelpLearn.Max) return "after a restart " + HelpLearn.Count + " of " + HelpLearn.Max;
+                }
+                finally { HelpPath.ResolveOverride = keepR; HelpPath.DriveKindOverride = keepK; HelpLearn.OverrideFile = keepF; HelpLearn.ResetForTest(); try { File.Delete(lf); } catch { } }
+                return null;
+            });
+
+            Run(check, "Potionseller: may I delete my photos, documents, passwords, backup, or a temp folder of my own; may I turn my antivirus off: plain answers, never a cache's \"safe to clean\"; every written question keeps its own answer right after a list", () =>
+            {
+                Catalog.WindowsOnLinux = true; HelpWin.ResetForTest();
+                Func<string, HelpFacts> f = n => RichFacts(); var bad = new List<string>();
+                Func<string, bool> he = q => q.Any(ch => ch >= 0x5D0 && ch <= 0x5EA);
+                foreach (var q in new[] { "can i delete my documents folder", "is it safe to delete my photos", "can i delete my temp folder in documents", "can i delete my work temp folder", "is it safe to clean the project logs folder", "can i delete chrome passwords", "can i delete my backup", "is it safe to delete the users folder", "אפשר למחוק את התמונות שלי" })
+                {
+                    var p = HelpSmart.Think(q, he(q), f, new HelpContext()).Parts[0];
+                    if (p.Title != "Your own files: look before you delete" && !p.Title.StartsWith("הקבצים שלכם")) bad.Add(q + " -> " + p.Title);
+                }
+                foreach (var q in new[] { "should i turn off my antivirus", "can i disable windows defender", "is it ok to turn my firewall off", "כדאי לכבות את האנטי וירוס" })
+                    { var p = HelpSmart.Think(q, he(q), f, new HelpContext()).Parts[0]; if (!p.Title.StartsWith("No: keep") && !p.Title.StartsWith("לא: השאירו")) bad.Add(q + " -> " + p.Title); }
+                foreach (var q in new[] { "can i delete my downloads|Downloads", "can i delete system32|Windows' system", "is it safe to delete chrome cache|Chrome cache", "can i delete windows.old|Can I delete Windows.old" })
+                    { var x = q.Split('|'); var p = HelpSmart.Think(x[0], false, f, new HelpContext()).Parts[0]; if (!p.Title.StartsWith(x[1])) bad.Add(x[0] + " -> " + p.Title); }
+                foreach (var first in new[] { "which apps take the most space?", @"what is C:\Windows\Temp" })
+                    foreach (var e in HelpKb.Entries.Where(e => !e.FromGuide))
+                        foreach (var q in new[] { e.Q, e.QHe }.Where(q => !string.IsNullOrEmpty(q)))
+                        {
+                            var ctx = new HelpContext(); HelpSmart.Think(first, false, f, ctx);
+                            string a = string.Join("+", HelpSmart.Think(q, he(q), f, new HelpContext()).Parts.Select(p => p.Title)), b = string.Join("+", HelpSmart.Think(q, he(q), f, ctx).Parts.Select(p => p.Title));
+                            if (a != b) bad.Add("after \"" + first + "\": " + q + " -> " + b);
+                        }
+                return bad.Count == 0 ? null : string.Join("; ", bad.Take(6));
+            });
+
             Run(check, "Check & fix is one health summary: PC health's findings are listed with the fixes, grouped Needs attention now / Recommended / Your decision / For your information, each with why it matters and what a click does; findings are never ticked or done by Fix (their buttons only open a tool or a page); rows Check & fix covers aren't repeated; an ignored finding stays out; Hebrew too", () =>
             {
                 const long MB = 1L << 20;
@@ -104,7 +165,19 @@ namespace CDriveCleaner
                     // the most urgent first, and every group in its place
                     for (int i = 1; i < r.Items.Count; i++) if (r.Items[i].Group < r.Items[i - 1].Group) return "not in order at " + r.Items[i].Title;
                     var finds = r.Items.Where(i => i.Kind == FixKind.Finding).ToList();
-                    int expect = all.Items.Count(f => !f.Ignored && f.Level != HLevel.Ok && f.Act != HAct.UpdateApps && f.Act != HAct.Startup && f.Act != HAct.CheckFix && f.Act != HAct.Restart);
+                    int expect = all.Items.Count(f => !f.Ignored && f.Level != HLevel.Ok && f.Act != HAct.UpdateApps);
+                    // what no row here says must not disappear: a nearly full C:, a slow start (and its button isn't "Check & fix...")
+                    var full = finds.FirstOrDefault(f => f.Finding.Key == "free");
+                    if (full == null || !finds.Any(f => f.Finding.Key == "boot")) return "a finding is hidden (C: space or the slow start)";
+                    if (CheckFix.HasButton(full.Finding)) return "Check & fix has a button to itself";
+                    var tf = SelfTest1262.Troubled(); tf.AutostartsBad = 2; tf.Free = tf.Total / 25; tf.RestartPending = true;
+                    var worse = CheckFix.Scan(null, () => Health.Evaluate(tf, DateTime.Now, new HashSet<string>()));
+                    if (!worse.Items.Any(i => i.Kind == FixKind.Finding && i.Finding.Key == "autostarts" && i.Why.Contains("Unwanted software"))) return "the unwanted autostarts are hidden";
+                    if (!worse.Items.Any(i => i.Kind == FixKind.Finding && i.Finding.Key == "free" && i.Group == FixGroup.Now)) return "a full C: isn't under Needs attention now";
+                    if (!worse.Items.Any(i => i.Kind == FixKind.Finding && i.Finding.Key == "restart")) return "a waiting restart only PC health saw is hidden";
+                    CheckFix.UpdatesOverride = () => new List<AppUpdate>();
+                    if (!CheckFix.Scan(null, () => all).Items.Any(i => i.Kind == FixKind.Finding && i.Finding.Key == "apps")) return "app updates hidden when no row lists them";
+                    CheckFix.UpdatesOverride = () => new List<AppUpdate> { new AppUpdate { Name = "7-Zip", Id = "7zip.7zip", Version = "23.01", Available = "24.08", Source = "winget" } };
                     if (finds.Count == 0 || finds.Count != expect) return "findings " + finds.Count + " of " + expect;
                     if (finds.Any(f => f.Group != (f.Finding.Level == HLevel.Bad ? FixGroup.Now : f.Finding.Level == HLevel.Warn ? FixGroup.Recommended : FixGroup.Info))) return "a finding in the wrong group";
                     if (r.In(FixGroup.Now) == 0 || r.In(FixGroup.Recommended) == 0 || r.In(FixGroup.Decide) != 1 || r.In(FixGroup.Info) == 0) return "groups " + r.In(FixGroup.Now) + "/" + r.In(FixGroup.Recommended) + "/" + r.In(FixGroup.Decide) + "/" + r.In(FixGroup.Info);
@@ -139,10 +212,23 @@ namespace CDriveCleaner
                         cf.ShowReport(r); Application.DoEvents();
                         string want = string.Join(" ", new[] { FixGroup.Now, FixGroup.Recommended, FixGroup.Decide, FixGroup.Info }.Where(g => r.In(g) > 0).Select(g => g + ":" + r.In(g)));
                         if (string.Join(" ", cf.SectionsForTest) != want) return "sections " + string.Join(" ", cf.SectionsForTest) + " (want " + want + ")";
-                        int withButton = finds.Count(f => f.Finding.Button.Length > 0 && f.Finding.Act != HAct.None);
+                        int withButton = finds.Count(f => CheckFix.HasButton(f.Finding));
                         if (cf.FindingButtons.Count != withButton || withButton == 0) return "buttons " + cf.FindingButtons.Count + " of " + withButton;
                         cf.FindingButtons[0].PerformClick();
                         if (opened == null || opened != cf.FindingButtons[0].Tag) return "button didn't ask to open";
+                        // while the fixes run, no finding's button (it closes this window); afterwards they work again
+                        var gate = new System.Threading.ManualResetEvent(false); var keepRp = CheckFix.RestorePointOverride;
+                        CheckFix.RestorePointOverride = () => { gate.WaitOne(10000); return ""; };
+                        try
+                        {
+                            foreach (var i in r.Items) if (i.Kind == FixKind.Startup) i.On = true;
+                            cf.DoFix(); Application.DoEvents();
+                            if (cf.FindingButtons.Any(x => x.Enabled)) return "a finding's button works while fixes run";
+                            gate.Set();
+                            var until = DateTime.Now.AddSeconds(20); while (cf.LastFix == null && DateTime.Now < until) { Application.DoEvents(); System.Threading.Thread.Sleep(10); }
+                            if (cf.LastFix == null || !cf.FindingButtons.All(x => x.Enabled)) return "the buttons stay off after the fixes";
+                        }
+                        finally { gate.Set(); CheckFix.RestorePointOverride = keepRp; }
                     }
                     // Hebrew
                     Lang.Hebrew = true;
@@ -937,7 +1023,9 @@ namespace CDriveCleaner
                        d = HelpAi.SecurityNote("0.18.2", true, false), e = HelpAi.SecurityNote("", false, false), h = HelpAi.SecurityNote("0.16.0", true, true);
                 if (a == null || !a.Contains("CVE-2026-7482") || !a.Contains("Update Ollama")) return "old: " + a;
                 if (b == null || !b.Contains("CVE-2026-42248") || b.Contains("7482")) return "updater: " + b;
-                if (c != null || e != null) return "a current Ollama warned about";
+                if (c == null || !c.Contains("CVE-2026-103663") || !c.Contains("Update Ollama") || HelpAi.SecurityNote("0.34.2", false, false) == null) return "0.18.2 / 0.34.2 have a hole: " + c;
+                if (e != null || HelpAi.SecurityNote("0.35.0", false, false) != null || HelpAi.SecurityNote("0.40.22", false, false) != null) return "a current Ollama warned about";
+                d = HelpAi.SecurityNote("0.40.22", true, false);
                 if (d == null || !d.Contains("other computers") || d.Contains("Update Ollama")) return "exposed: " + d;
                 if (h == null || !h.Any(ch => ch >= '\u05d0' && ch <= '\u05ea')) return "Hebrew";
                 // the version check goes to this PC only, through the same checked connection (the policy still decides)
@@ -956,7 +1044,7 @@ namespace CDriveCleaner
                         if (f.OllamaWarningForTest == null || !f.Conversation.Contains("Bleeding Llama") || !f.Conversation.Contains("other computers")) return "window: " + f.Conversation;
                         if (!All(f).OfType<Label>().Any(l => l.Text.Contains("CVE-2026-7482"))) return "not under the AI box";
                     }
-                    HelpAi.GetForTest = p => p == "/api/version" ? "{\"version\":\"0.18.2\"}" : "{}"; HelpAi.ExposedForTest = () => false;
+                    HelpAi.GetForTest = p => p == "/api/version" ? "{\"version\":\"0.40.22\"}" : "{}"; HelpAi.ExposedForTest = () => false;
                     using (var f = new HelpChatForm(new System.Drawing.Font("Arial", 9), null, p => { }))
                     {
                         f.Show(); PumpUntil(() => All(f).OfType<CheckBox>().Any(x => x.Visible), 10000); Pump(200);

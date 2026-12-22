@@ -207,8 +207,13 @@ namespace CDriveCleaner
                     return pr;
                 }
             }
+            // "can I delete my photos?", "my temp folder in Documents", "should I turn off my antivirus?": plain answers, before
+            // anything that only shares a word with them (a cache, Windows' Temp folder)
+            var care = Care(low);
+            if (care != null) { ctx.Intent = ""; ctx.RefsFresh = false; return care; }
+
             // about one of the things the last answer listed ("is the first one safe?", "what about Chrome cache?", "can I delete it?")
-            if (intent.Length == 0 || Ordinal(low) >= 0 && M(low, @"\b(?:one|it|that|this)\b|^(?:the|is|what|tell|how|and|can|should|why|who)\b|^ה|^מה|^האם|^ו"))
+            if (!WrittenQuestion(q) && (intent.Length == 0 || Ordinal(low) >= 0 && M(low, @"\b(?:one|it|that|this)\b|^(?:the|is|what|tell|how|and|can|should|why|who)\b|^ה|^מה|^האם|^ו")))
             {
                 var refd = Refer(low, ctx);
                 if (refd != null)
@@ -402,7 +407,41 @@ namespace CDriveCleaner
         }
 
         static readonly HashSet<string> RefCommon = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
-            "cache","caches","files","file","folder","folders","temp","temporary","data","logs","log","windows","microsoft","the","and","for","app","apps","update" };
+            "cache","caches","files","file","folder","folders","temp","temporary","data","logs","log","windows","microsoft","the","and","for","app","apps","update",
+            "studio","visual","office","game","games","player","media","browser","web","service","manager","tool","tools","driver","drivers","launcher","desktop","helper" };
+
+        // one of the written questions, as it is: its own answer, whatever was listed before
+        static bool WrittenQuestion(string q)
+        {
+            string k = HelpLearn.Key(q);
+            return k.Length > 0 && HelpKb.Entries.Any(e => !e.FromGuide && (HelpLearn.Key(e.Q) == k || e.QHe.Length > 0 && HelpLearn.Key(e.QHe) == k));
+        }
+
+        // may I delete my own things? may I turn my protection off? Never answered with a cache's or a Windows folder's "safe to clean".
+        static HelpReply Care(string low)
+        {
+            bool mayI = M(low, @"^(?:so |and |but |ok |please )*(?:(?:can|could|should|may|do|must) i\b|(?:is it|would it be|it's|its) (?:safe|ok|okay|fine|bad)\b|(?:delete|erase|remove|wipe|clean) (?:all )?(?:my|the)\b|what (?:happens )?if i\b)|^(?:האם )?(?:אפשר|מותר|כדאי|בטוח|אני יכול|אני יכולה)(?=\s)|^(?:תמחק|למחוק|מחק)(?=\s)");
+            if (!mayI) return null;
+            if (M(low, @"\b(?:turn(?:ing)? off|turn(?:ing)? (?:my |the )?[\w ]{0,30} off|disable|disabling|uninstall|remove|delete|stop) ?(?:my |the |windows )*(?:anti-?virus|defender|firewall|windows security|real-?time protection|uac)\b|\bturn(?:ing)? (?:my |the |windows )*(?:anti-?virus|defender|firewall|windows security) off\b|(?:לכבות|להשבית|להסיר|לבטל) (?:את )?(?:ה)?(?:אנטי ?-?וירוס|דיפנדר|defender|חומת האש|firewall)"))
+                return new HelpReply { Found = true, Score = 1, Coverage = 1, Page = "dashboard", Title = H("No: keep your protection on", "לא: השאירו את ההגנה פועלת"),
+                    Text = H("Your antivirus and firewall are what keep viruses and break-ins out, and turning them off doesn't free space. If your antivirus blocks Elixar, that's a false alarm: allow that one file, and leave the protection on. Swapping to another antivirus? Install the new one first.",
+                             "האנטי-וירוס וחומת האש הם מה ששומר מפני וירוסים ופריצות, וכיבוי שלהם לא מפנה מקום. אם האנטי-וירוס חוסם את Elixar, זו אזעקת שווא: אשרו רק את הקובץ הזה, והשאירו את ההגנה פועלת. מחליפים אנטי-וירוס? התקינו קודם את החדש.") };
+            if (!M(low, @"\b(?:delete|deleting|erase|erasing|remove|removing|wipe|wiping|clean|cleaning|empty|get rid of)\b|למחוק|לנקות|להסיר|מחק")) return null;
+            if (M(low, @"\b(?:phone|iphone|ipad|android|duplicates?|cookies|history|cache of|recycle bin)\b|טלפון|אייפון|אנדרואיד|כפולים|עוגיות|היסטוריה|סל המיחזור")) return null;   // those have their own answers
+            const string mine = @"(?:documents?|photos?|pictures?|images|videos?|movies|music|songs|personal files?|own files?|(?:school|work|home) ?(?:work|files?|folder)?|projects?|thesis|homework|saved games?|game saves?|emails?|contacts|notes|desktop|users? folder|backups?|passwords?|bookmarks|favou?rites|logins?)";
+            bool personal = M(low, @"\b(?:my|our|the) (?:[\w']+ ){0,2}?" + mine + @"\b") || M(low, @"\b(?:passwords?|bookmarks|saved games?)\b")
+                || M(low, @"\b(?:temp|tmp|cache|logs?|old|backup) folder (?:in|on|inside|under|from) (?:my |the )?(?:documents?|desktop|pictures|music|videos|onedrive|project|work)\b")
+                || M(low, @"(?:את )?(?:ה)?(?:תמונות|מסמכים|סרטונים|סרטים|מוזיקה|שירים|קבצים שלי|פרויקטים|פרויקט|עבודות|סיסמאות|סימניות|גיבוי|גיבויים|שולחן העבודה|מיילים|אנשי קשר|תמונה|מסמך)(?=\s|\?|$)");
+            if (!personal) return null;
+            bool secrets = M(low, @"\b(?:passwords?|bookmarks|logins?)\b|סיסמאות|סימניות"), backup = M(low, @"\bbackups?\b|גיבוי");
+            string t = secrets ? H("Elixar never removes saved passwords or bookmarks, and cleaning a browser's cache keeps them. If you delete them in the browser yourself, make sure you know them first: they may be the only copy.",
+                                   "Elixar לעולם לא מוחק סיסמאות שמורות או סימניות, וניקוי המטמון של הדפדפן שומר עליהן. אם אתם מוחקים אותן בעצמכם בדפדפן, ודאו קודם שאתם יודעים אותן: ייתכן שזה העותק היחיד.")
+                     : backup ? H("Keep it until you have a newer one that works: a backup is the only way back after a dead drive, theft or ransomware. If it takes too much room, move it to an external drive.",
+                                  "שמרו אותו עד שיש לכם חדש יותר שעובד: גיבוי הוא הדרך היחידה לחזור אחרי כונן שמת, גניבה או כופרה. אם הוא תופס יותר מדי מקום, העבירו אותו לכונן חיצוני.")
+                     : H("Only you can tell: these are your own files, they may be the only copy, and Elixar never deletes them by itself. Open the folder and look first, whatever it's called. To make room without losing anything, move them to another drive or OneDrive (Tools > Move off C:), or let Tools > Duplicates find extra copies.",
+                         "רק אתם יכולים לדעת: אלה הקבצים שלכם, ייתכן שזה העותק היחיד, ו-Elixar לעולם לא מוחק אותם בעצמו. פתחו את התיקייה ובדקו קודם, לא משנה איך היא נקראת. כדי לפנות מקום בלי לאבד כלום, העבירו אותם לכונן אחר או ל-OneDrive (כלים > העברה מ-C:), או תנו לכלים > כפילויות למצוא עותקים מיותרים.");
+            return new HelpReply { Found = true, Score = 1, Coverage = 1, Page = "tools", Title = H("Your own files: look before you delete", "הקבצים שלכם: בדקו לפני שמוחקים"), Text = t };
+        }
 
         // which of the last answer's things the question is about
         static HelpRef Refer(string low, HelpContext ctx)
@@ -424,12 +463,14 @@ namespace CDriveCleaner
                 if (nt.Count == 0) continue;
                 Func<string, bool> has = t => qt.Any(q => WordMatch(q, t) >= 0.85);
                 int hit = nt.Count(has);
-                bool all = hit == nt.Count, own = nt.Where(t => !RefCommon.Contains(t)).Any(has);
+                bool all = hit == nt.Count, own = hit >= 2 || nt.Where(t => !RefCommon.Contains(t)).Any(has);
                 if ((all || own) && hit > bestHit) { best = r; bestHit = hit; }
             }
             if (best != null && n <= 14) return best;
             // "can I delete it?", "is that safe?": the one the last answer was about, or the only one listed
-            if (ctx.RefsFresh && n <= 9 && M(low, @"\b(?:it|that|this|that one|this one)\b|(?:^|\s)(?:אותו|אותה|את זה|זה)(?=\s|\?|$)"))
+            // (not "this chat" or "מה זה Elixar?", where the word belongs to something else, and not about a quoted message)
+            if (ctx.RefsFresh && n <= 9 && low.IndexOfAny(new[] { '"', '\u201c', '\u201d' }) < 0 && !M(low, @"^מה זה\s+[^\s?]")
+                && M(low, @"\bit\b|\b(?:this|that)\b(?=\s*(?:$|[?.!,]|(?:one|folder|file|app|program|item|thing|safe|ok|okay|be|is|do|does|go|away|by|now|too|instead|for|from|off|on)\b))|(?:^|\s)(?:אותו|אותה|את זה|זה)(?=\s|\?|$)"))
                 return ctx.LastRef ?? (ctx.Refs.Count == 1 ? ctx.Refs[0] : null);
             return null;
         }

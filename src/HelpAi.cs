@@ -83,6 +83,7 @@ namespace CDriveCleaner
         }
 
         // a warning about the Ollama on this PC, or null when nothing is known against it
+        static readonly int[] Safe = { 0, 35, 0 };   // the first Ollama with none of the holes below (December 2026)
         public static string SecurityNote(string version, bool exposed, bool hebrew)
         {
             var notes = new List<string>();
@@ -93,11 +94,14 @@ namespace CDriveCleaner
             else if (n != null && Cmp(n, new[] { 0, 12, 10 }) >= 0 && Cmp(n, new[] { 0, 17, 5 }) <= 0)
                 notes.Add(hebrew ? "ב-Ollama " + version + " יש פרצות במעדכן האוטומטי של Windows (CVE-2026-42248, CVE-2026-42249)."
                                  : "Ollama " + version + " has holes in its Windows auto-updater (CVE-2026-42248, CVE-2026-42249).");
+            else if (n != null && Cmp(n, Safe) < 0)
+                notes.Add(hebrew ? "ב-Ollama " + version + " יש פרצה (CVE-2026-103663, תוקנה ב-0.35.0) שמאפשרת לכתוב קבצים מחוץ לתיקיית המודלים שלו."
+                                 : "Ollama " + version + " has a hole (CVE-2026-103663, fixed in 0.35.0) that can let files be written outside its models folder.");
             if (exposed)
                 notes.Add(hebrew ? "Ollama מקבל חיבורים ממחשבים אחרים ברשת, ואין לו סיסמה: כדאי שיקשיב רק למחשב הזה (בלי OLLAMA_HOST=0.0.0.0)."
                                  : "Ollama accepts connections from other computers on the network, and it has no password: it should listen to this PC only (no OLLAMA_HOST=0.0.0.0).");
             if (notes.Count == 0) return null;
-            return string.Join(" ", notes) + (n != null && Cmp(n, new[] { 0, 17, 5 }) <= 0 ? (hebrew ? " עדכנו את Ollama לגרסה החדשה ביותר מ-ollama.com." : " Update Ollama to its newest version from ollama.com.") : "");
+            return string.Join(" ", notes) + (n != null && Cmp(n, Safe) < 0 ? (hebrew ? " עדכנו את Ollama לגרסה החדשה ביותר מ-ollama.com." : " Update Ollama to its newest version from ollama.com.") : "");
         }
 
         public static List<string> ParseModels(string json)

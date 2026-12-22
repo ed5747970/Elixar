@@ -236,7 +236,7 @@ namespace CDriveCleaner
                     { "lastClean", r != null ? r.LastClean : "" }, { "updates", r != null ? r.AppUpdates : -1 }, { "elixar", r != null ? r.Elixar : "" }, { "saved", r != null ? r.Saved : -1 },
                     { "month", r != null ? r.SavedThisMonth : -1 }, { "twice", twice.Contains(d.Computer) }, { "enrolled", d.Enrolled }, { "ip", d.Ip },
                     // read-only extras from the same report (nothing new is collected): free %, a restart waiting, days since the last report
-                    { "freePct", r != null && r.Total > 0 && r.Free >= 0 ? (int)Math.Round(r.Free * 100.0 / r.Total) : -1 }, { "restart", r != null && r.PendingReboot },
+                    { "freePct", r != null && r.Total > 0 && r.Free >= 0 ? (int)Math.Floor(r.Free * 100.0 / r.Total) : -1 }, { "restart", r != null && r.PendingReboot },
                     { "days", seen == default(DateTime) ? -1 : Math.Max(0, (int)(DateTime.Now - seen).TotalDays) } });
             }
             return list;

@@ -152,6 +152,37 @@ namespace CDriveCleaner
 
         static WinThing Curated(WinThing t, string id) { t.Curated = id; return t; }
 
+        // where each of these really is on a PC. A pasted path gets one of the answers above only when it's that place: a folder
+        // of your own that happens to be called "temp" or "Windows.old" is not Windows' (its files may be the only copy).
+        // The most exact first; Windows' folder itself last.
+        static readonly string[][] Places = {
+            new[] { "hiberfil", @"hiberfil\.sys$" }, new[] { "pagefile", @"pagefile\.sys$" }, new[] { "swapfile", @"swapfile\.sys$" },
+            new[] { "recyclebin-folder", @"\$recycle\.bin(?:\\|$)" }, new[] { "windowsold", @"windows\.old(?:\\|$)" }, new[] { "svi", @"system volume information(?:\\|$)" }, new[] { "upgradefolders", @"\$windows\.~(?:bt|ws)(?:\\|$)" },
+            new[] { "recovery", @"recovery(?:\\|$)" }, new[] { "perflogs", @"perflogs(?:\\|$)" }, new[] { "inetpub", @"inetpub(?:\\|$)" },
+            new[] { "winsxs", @"windows\\winsxs(?:\\|$)" }, new[] { "temp", @"windows\\temp(?:\\|$)" }, new[] { "temp", @"users\\[^\\]+\\appdata\\local\\temp(?:\\|$)" },
+            new[] { "softwaredistribution", @"windows\\softwaredistribution(?:\\|$)" }, new[] { "prefetch", @"windows\\prefetch(?:\\|$)" }, new[] { "installer", @"windows\\installer(?:\\|$)" },
+            new[] { "driverstore", @"windows\\system32\\driverstore(?:\\|$)" }, new[] { "dumps", @"windows\\(?:memory\.dmp$|minidump(?:\\|$)|livekernelreports(?:\\|$))" },
+            new[] { "dumps", @"users\\[^\\]+\\appdata\\local\\crashdumps(?:\\|$)" }, new[] { "fonts", @"windows\\fonts(?:\\|$)" }, new[] { "cbslogs", @"windows\\logs(?:\\|$)" },
+            new[] { "packagecache", @"(?:programdata|users\\[^\\]+\\appdata\\local)\\package cache(?:\\|$)" }, new[] { "searchindex", @"programdata\\microsoft\\search(?:\\|$)" },
+            new[] { "recall", @"users\\[^\\]+\\appdata\\local\\coreaiplatform[^\\]*(?:\\|$)" }, new[] { "thumbs", @"users\\[^\\]+\\appdata\\local\\microsoft\\windows\\explorer(?:\\thumbcache_[^\\]*)?$" },
+            new[] { "thumbs", @"(?:.*\\)?thumbs\.db$" }, new[] { "desktopini", @"(?:.*\\)?desktop\.ini$" },
+            new[] { "downloads", @"users\\[^\\]+\\downloads(?:\\|$)" }, new[] { "onedrive", @"users\\[^\\]+\\onedrive[^\\]*(?:\\|$)" },
+            new[] { "appdata", @"users\\[^\\]+\\appdata(?:\\(?:local|roaming|locallow))?$" }, new[] { "programdata", @"programdata$" },
+            new[] { "programfiles", @"program files(?: \(x86\))?(?:\\|$)" }, new[] { "system32", @"windows(?:\\|$)" } };
+
+        // the Windows place a full path (C:\...) is, or is inside of (null: none of them)
+        public static WinThing AtPath(string path)
+        {
+            string p = (path ?? "").ToLowerInvariant();
+            if (p.Length < 4 || p.Length > 400) return null;
+            foreach (var x in Places)
+                try { if (Regex.IsMatch(p, @"^[a-z]:\\" + x[1], RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(100))) return Things.FirstOrDefault(t => t.Id == x[0]); }
+                catch (RegexMatchTimeoutException) { }
+            return null;
+        }
+        public static IEnumerable<string> PlaceIds { get { return Places.Select(x => x[0]).Distinct(); } }   // self-test
+
+
         // a Windows file or folder the question names (null: none)
         public static WinThing Find(string q)
         {

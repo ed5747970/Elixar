@@ -107,25 +107,19 @@ namespace CDriveCleaner
             string low = path.ToLowerInvariant();
 
             // what Elixar knows about it: one of Windows' own places, or one of the Cleaner's items
-            // the most exact first: the last folder's own name, then a Cleaner item that works there, then the whole path
-            // (C:\ProgramData\Package Cache is Package Cache, not ProgramData)
-            var segs = path.Substring(3).Split(new[] { '\\' }, StringSplitOptions.RemoveEmptyEntries);
-            WinThing thing = null;
-            if (segs.Length > 0)
-            {
-                string last = segs[segs.Length - 1].ToLowerInvariant();
-                var tries = new List<string> { last + " folder", last };
-                for (int i = segs.Length - 2; i >= Math.Max(0, segs.Length - 3); i--) tries.Add(string.Join("\\", segs.Skip(i)).ToLowerInvariant());
-                foreach (var t in tries) { thing = HelpWin.Find(t); if (thing != null) break; }
-            }
+            // only when the path really is that place: a folder of your own called "temp" or "Windows.old" isn't Windows'
+            var thing = HelpWin.AtPath(path);
+            bool general = thing != null && (thing.Id == "system32" || thing.Id == "programfiles");
             HelpWin.ItemInfo item = null;
-            foreach (var it in HelpWin.Items())
-                if (it.Where.Length > 3 && (string.Equals(it.Where, path, StringComparison.OrdinalIgnoreCase) || path.StartsWith(it.Where + "\\", StringComparison.OrdinalIgnoreCase)))
-                    if (item == null || it.Where.Length > item.Where.Length) item = it;
-            if (thing == null && item == null) thing = HelpWin.Find(low.Replace('\\', ' ') + " " + low);
+            if (thing == null || general)
+                foreach (var it in HelpWin.Items())
+                    if (it.Where.Length > 3 && (string.Equals(it.Where, path, StringComparison.OrdinalIgnoreCase) || path.StartsWith(it.Where + "\\", StringComparison.OrdinalIgnoreCase)))
+                        if (item == null || it.Where.Length > item.Where.Length) item = it;
+            if (item != null) thing = null;
             if (thing != null)
             {
                 string words = HelpWin.VerdictWords(thing.Verdict, he), body = he ? thing.TextHe : thing.Text;
+                if (body.Length == 0 && thing.Curated.Length > 0) { var e = HelpKb.Entries.FirstOrDefault(x => x.Id == thing.Curated); if (e != null) body = he && e.AHe.Length > 0 ? e.AHe : e.A; }   // its answer is one of the written ones
                 if (body.EndsWith(" " + words + ".", StringComparison.Ordinal)) body = body.Substring(0, body.Length - words.Length - 2);   // said once
                 l.Add((he ? thing.NameHe : thing.Name) + ": " + words + ". " + body);
                 if (thing.Page.Length > 0) r.Page = thing.Page;
@@ -134,6 +128,7 @@ namespace CDriveCleaner
             {
                 string tier = item.Tier == Tier.Safe ? H(he, "safe to clean", "בטוח לנקות") : item.Tier == Tier.Review ? H(he, "worth a look first", "כדאי לבדוק קודם") : H(he, "careful", "בזהירות");
                 l.Add(H(he, "The Cleaner's item \u201C" + item.Name + "\u201D (" + tier + "): ", "פריט המנקה \u201C" + (item.NameHe.Length > 0 ? item.NameHe : item.Name) + "\u201D (" + tier + "): ") + (he && item.InfoHe.Length > 0 ? item.InfoHe : item.Info));
+                l.Add(H(he, "Clean it with the Cleaner rather than deleting the folder: only part of what's here may be cache.", "נקו עם המנקה ולא על ידי מחיקת התיקייה: ייתכן שרק חלק ממה שיש כאן הוא מטמון."));
                 r.Page = "cleaner";
             }
 

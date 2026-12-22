@@ -17,7 +17,7 @@ namespace CDriveCleaner
         public static string OverrideFile;            // self-test
         public static Func<string, bool> KnownOverride;
         public const int Max = 200, MaxKey = 200;
-        const long MaxBytes = 64 * 1024;
+        const long MaxBytes = 512 * 1024;   // 200 lines of 2 x 200 letters, at up to 3 bytes a letter, always fit (a file too big to read back would be lost)
         static readonly object gate = new object();
         static List<KeyValuePair<string, string>> list;   // oldest first
 
@@ -86,9 +86,8 @@ namespace CDriveCleaner
             {
                 string p = FilePath, dir = Path.GetDirectoryName(p);
                 // Elixar runs as administrator and this is your own folder, which any program you run can change: no folder is
-                // made, and nothing is written, through a link put in the way
-                if (Win.IsWindows && OverrideFile == null && (!SafeDelete.NoLinks(Path.GetDirectoryName(dir)) || Directory.Exists(dir) && !SafeDelete.NoLinks(dir))) return;
-                Directory.CreateDirectory(dir);
+                // made, and nothing is written, through a link put in the way (MakeDir holds the folders above while it makes it)
+                if (Win.IsWindows && OverrideFile == null) SafeFile.MakeDir(dir); else Directory.CreateDirectory(dir);
                 var sb = new StringBuilder();
                 foreach (var kv in list) sb.Append(kv.Key).Append('\t').Append(kv.Value).Append('\n');
                 if (Win.IsWindows && OverrideFile == null) SafeFile.Save(p, sb.ToString()); else File.WriteAllText(p, sb.ToString(), new UTF8Encoding(false));

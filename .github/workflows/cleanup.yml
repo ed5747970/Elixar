@@ -11,9 +11,9 @@ on:
         required: true
         default: ''
       keep:
-        description: 'Releases and tags to keep, separated by spaces'
+        description: 'What to keep: newest 2, or versions separated by spaces (v1.2.90 v1.2.89)'
         required: true
-        default: 'v1.2.86 v1.2.85'
+        default: 'newest 2'
 permissions:
   contents: write
 concurrency:
@@ -39,6 +39,12 @@ jobs:
           fi
           safe='^[A-Za-z0-9._/-]{1,200}$'
           keep=()
+          # "newest 2": the two highest versions among the published releases, whatever their numbers are by now
+          if [[ "$KEEP" =~ ^newest\ ([1-9])$ ]]; then
+            n="${BASH_REMATCH[1]}"
+            tags=$(gh api --paginate "repos/$REPO/releases?per_page=100" --jq '.[] | select(.draft | not) | .tag_name')
+            KEEP=$(printf '%s\n' "$tags" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -rV | sed -n "1,${n}p" | tr '\n' ' ' || true)
+          fi
           for t in $KEEP; do
             if ! [[ "$t" =~ ^v{1,2}[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::'$t' is not a version like v1.2.86. Nothing was deleted."; exit 1; fi
             keep+=("$t")
