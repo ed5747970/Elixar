@@ -130,7 +130,7 @@ namespace CDriveCleaner
                 }
                 foreach (var q in new[] { "should i turn off my antivirus", "can i disable windows defender", "is it ok to turn my firewall off", "כדאי לכבות את האנטי וירוס" })
                     { var p = HelpSmart.Think(q, he(q), f, new HelpContext()).Parts[0]; if (!p.Title.StartsWith("No: keep") && !p.Title.StartsWith("לא: השאירו")) bad.Add(q + " -> " + p.Title); }
-                foreach (var q in new[] { "can i delete my downloads|Downloads", "can i delete system32|Windows' system", "is it safe to delete chrome cache|Chrome cache", "can i delete windows.old|Can I delete Windows.old" })
+                foreach (var q in new[] { "can i delete my downloads|Downloads", "can i delete system32|Windows' system", "is it safe to delete chrome cache|Chrome cache", "can i delete windows.old|Can I delete Windows.old", "can i clean my email|What does connecting my email do", "can i delete the work folder of windows update|Windows Update", "can i clean my notes app cache|What is safe to clean" })
                     { var x = q.Split('|'); var p = HelpSmart.Think(x[0], false, f, new HelpContext()).Parts[0]; if (!p.Title.StartsWith(x[1])) bad.Add(x[0] + " -> " + p.Title); }
                 foreach (var first in new[] { "which apps take the most space?", @"what is C:\Windows\Temp" })
                     foreach (var e in HelpKb.Entries.Where(e => !e.FromGuide))
