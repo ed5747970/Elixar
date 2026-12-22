@@ -8,11 +8,26 @@ Every change it makes (registry values with before and after, files, commands, a
 the Logs tab, where a registry change can be undone with one click.
 The full user guide is in `guide/UserGuide.html` (also built into the app: press F1).
 
+## Download and run
+
+**[⬇ Download Elixar (installer)](https://github.com/ed5747970/Elixar/releases/latest/download/Elixar.msi)** · [portable zip](https://github.com/ed5747970/Elixar/releases/latest/download/Elixar.zip) · [all files and release notes](https://github.com/ed5747970/Elixar/releases/latest)
+
+These links always give the newest version. For Windows 10 and 11 (64-bit).
+
+1. Download **Elixar.msi** and double-click it. (Or unzip **Elixar.zip** and run `Elixar.exe`: nothing is installed.)
+2. If Windows says "Windows protected your PC", click **More info → Run anyway**. Elixar isn't code-signed yet (see "Optional: code signing" below).
+3. Accept the administrator prompt: Elixar needs it to clean system folders. Nothing is deleted until you choose it.
+
+Already have Elixar? **Settings → Check for updates** installs the newest version after checking its signature.
+
+Companies: [Elixar for Business installer](https://github.com/ed5747970/Elixar/releases/latest/download/Elixar-Business.msi) · [zip](https://github.com/ed5747970/Elixar/releases/latest/download/Elixar-Business.zip) (business license).
+
+
 ## Two editions
 
 | | Elixar for Private | Elixar for Business |
 |---|---|---|
-| Download | `Elixar.zip` / `Elixar.msi` | `Elixar-Business.zip` / `Elixar-Business.msi` |
+| Download | [Elixar.msi](https://github.com/ed5747970/Elixar/releases/latest/download/Elixar.msi) / [Elixar.zip](https://github.com/ed5747970/Elixar/releases/latest/download/Elixar.zip) | [Elixar-Business.msi](https://github.com/ed5747970/Elixar/releases/latest/download/Elixar-Business.msi) / [Elixar-Business.zip](https://github.com/ed5747970/Elixar/releases/latest/download/Elixar-Business.zip) |
 | For | Home PCs (free, noncommercial) | Companies (business license) |
 | Cleaning, apps, tools, Policy manager, fleet report, Group Policy template, Event Log | ✓ | ✓ |
 | Sysprep and golden image tools | ✓ | — |
